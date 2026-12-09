@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+/* Leadora brand palette (SDD 8.1) */
+@theme {
+  --color-teal: #0E3B43;
+  --color-lime: #B6F23E;
+  --color-mist: #E8F3F1;
+  --color-slate: #5B6B70;
+  --font-sans: "Inter", system-ui, sans-serif;
+}
+
+body { @apply bg-mist text-teal font-sans; }
+.input { @apply w-full rounded-md border border-slate/30 bg-white px-3 py-2 text-sm outline-none focus:border-teal; }
+.btn { @apply rounded-md bg-lime px-4 py-2 text-sm font-semibold text-teal hover:brightness-95 disabled:opacity-50; }
+.btn-ghost { @apply rounded-md border border-slate/30 px-4 py-2 text-sm text-teal hover:bg-white; }
+.card { @apply rounded-lg bg-white p-5 shadow-sm; }

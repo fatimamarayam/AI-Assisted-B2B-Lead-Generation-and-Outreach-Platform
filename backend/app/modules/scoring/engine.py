@@ -1,0 +1,175 @@
+"""Leadora scoring engine (M06). Plain deterministic Python, no LLM (SDD DD-03, FR-M06-02).
+
+FitScore = w_r * RuleScore + w_s * SemanticScore
+RuleScore = sum((w_i / sum(w_j)) * m_i * 100) over attributes with weight > 0
+m_i in [0, 1] is how well the lead matches attribute i (SDD 4.3).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+HOT, WARM = 75.0, 50.0
+W_RULE, W_SEMANTIC = 0.6, 0.4
+
+
+@dataclass
+class Attribute:
+    field: str  # lead field name, e.g. "industry"
+    kind: str  # categorical | range | location | set
+    weight: float  # 0..10, 0 = ignored (FR-M03-02)
+    values: list[str] = field(default_factory=list)  # categorical/set/location(cities)
+    related: list[str] = field(default_factory=list)  # categorical: partial (0.5) matches
+    countries: list[str] = field(default_factory=list)  # location: same-country partial match
+    min: float | None = None  # range
+    max: float | None = None
+    label: str = ""
+
+
+@dataclass
+class Exclusion:
+    field: str
+    op: str  # eq | in | lt | gt
+    value: Any
+    text: str = ""
+
+    def matches(self, lead: dict) -> bool:
+        v = lead.get(self.field)
+        if v is None:
+            return False
+        if self.op == "eq":
+            return _norm(v) == _norm(self.value)
+        if self.op == "in":
+            return _norm(v) in {_norm(x) for x in self.value}
+        if self.op == "lt":
+            return float(v) < float(self.value)
+        if self.op == "gt":
+            return float(v) > float(self.value)
+        raise ValueError(f"Unknown exclusion operator: {self.op}")
+
+
+@dataclass
+class Reason:
+    attribute: str
+    direction: str  # "+" or "-"
+    points: float
+    detail: str
+    source_url: str | None = None
+
+
+@dataclass
+class ScoreResult:
+    fit_score: float
+    rule_score: float
+    semantic_score: float | None
+    tier: str
+    completeness: float
+    needs_research: bool
+    reasons: list[Reason]
+
+
+def _norm(v: Any) -> str:
+    return str(v).strip().lower()
+
+
+def match(attr: Attribute, value: Any) -> float | None:
+    """Return m in [0, 1], or None when the lead has no value for this field."""
+    if value is None or value == "" or value == []:
+        return None
+    if attr.kind == "categorical":
+        v = _norm(value)
+        if v in {_norm(x) for x in attr.values}:
+            return 1.0
+        if v in {_norm(x) for x in attr.related}:
+            return 0.5
+        return 0.0
+    if attr.kind == "range":
+        x = float(value)
+        lo = attr.min if attr.min is not None else float("-inf")
+        hi = attr.max if attr.max is not None else float("inf")
+        if lo <= x <= hi:
+            return 1.0
+        # linear decay to 0 at 50% outside the range
+        if x < lo:
+            gap, span = lo - x, 0.5 * lo
+        else:
+            gap, span = x - hi, 0.5 * hi
+        return max(0.0, 1.0 - gap / span) if span > 0 else 0.0
+    if attr.kind == "location":
+        city, country = (value.get("city"), value.get("country")) if isinstance(value, dict) else (value, None)
+        if city and _norm(city) in {_norm(x) for x in attr.values}:
+            return 1.0
+        if country and _norm(country) in {_norm(x) for x in attr.countries}:
+            return 0.7
+        return 0.0
+    if attr.kind == "set":
+        if not attr.values:
+            return 0.0
+        have = {_norm(x) for x in (value if isinstance(value, list) else [value])}
+        want = {_norm(x) for x in attr.values}
+        return len(have & want) / len(want)
+    raise ValueError(f"Unknown attribute kind: {attr.kind}")
+
+
+def tier_for(score: float, hot: float = HOT, warm: float = WARM) -> str:
+    return "Hot" if score >= hot else "Warm" if score >= warm else "Cold"
+
+
+def score_lead(
+    lead: dict,
+    attributes: list[Attribute],
+    exclusions: list[Exclusion] | None = None,
+    semantic_score: float | None = None,
+    sources: dict[str, str] | None = None,
+    hot: float = HOT,
+    warm: float = WARM,
+) -> ScoreResult:
+    sources = sources or {}
+    for rule in exclusions or []:
+        if rule.matches(lead):
+            return ScoreResult(0.0, 0.0, semantic_score, "Disqualified", 0.0, False,
+                               [Reason(rule.field, "-", 0.0, rule.text or f"Excluded: {rule.field} {rule.op} {rule.value}")])
+
+    active = [a for a in attributes if a.weight > 0]
+    total_w = sum(a.weight for a in active)
+    if total_w == 0:
+        raise ValueError("ICP needs at least one attribute with weight above 0.")
+
+    rows = []  # (attr, m, points, max_points)
+    present_w = 0.0
+    for a in active:
+        m = match(a, lead.get(a.field))
+        max_pts = a.weight / total_w * 100
+        if m is not None:
+            present_w += a.weight
+        rows.append((a, m, (m or 0.0) * max_pts, max_pts))
+
+    rule_score = round(sum(r[2] for r in rows), 2)
+    completeness = round(present_w / total_w, 3)
+    if semantic_score is None:  # semantic part not available yet: rule score only
+        fit = rule_score
+    else:
+        fit = round(W_RULE * rule_score + W_SEMANTIC * semantic_score, 2)
+
+    tier = tier_for(fit, hot, warm)
+    needs_research = completeness < 0.5
+    if needs_research and tier == "Hot":
+        tier = "Warm"  # FR-M06-06: weak data is never Hot
+
+    def detail(a: Attribute, m: float | None) -> str:
+        name = a.label or a.field
+        if m is None:
+            return f"{name}: unknown"
+        v = lead.get(a.field)
+        if isinstance(v, dict):
+            v = ", ".join(str(x) for x in v.values() if x)
+        elif isinstance(v, list):
+            v = ", ".join(map(str, v))
+        return f"{name}: {v}"
+
+    positives = sorted([r for r in rows if r[2] > 0], key=lambda r: -r[2])[:3]
+    negatives = sorted([r for r in rows if r[1] is None or r[1] < 1], key=lambda r: -(r[3] - r[2]))[:2]
+    reasons = [Reason(a.field, "+", round(p, 2), detail(a, m), sources.get(a.field)) for a, m, p, _ in positives]
+    reasons += [Reason(a.field, "-", round(mx - p, 2), detail(a, m), sources.get(a.field)) for a, m, p, mx in negatives]
+
+    return ScoreResult(fit, rule_score, semantic_score, tier, completeness, needs_research, reasons)

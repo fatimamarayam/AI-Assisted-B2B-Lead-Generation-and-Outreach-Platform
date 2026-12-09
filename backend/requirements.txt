@@ -1,0 +1,12 @@
+fastapi==0.166.0
+uvicorn[standard]==0.56.0
+sqlalchemy==2.1.10
+alembic==1.20.1
+pydantic-settings==2.16.4
+email-validator
+bcrypt==4.0.1
+python-jose[cryptography]==3.5.0
+psycopg2-binary
+cryptography
+# Sprint 2 onwards (agents):
+# langchain langgraph deepagents langchain-ollama duckduckgo-search trafilatura beautifulsoup4 httpx apscheduler rapidfuzz pgvector

@@ -1,0 +1,52 @@
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class LeadIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    website: str | None = None
+    industry: str | None = None
+    country: str | None = None
+    city: str | None = None
+    employees: int | None = Field(default=None, ge=0)
+    revenue_usd: int | None = Field(default=None, ge=0)
+    ownership: str | None = None
+    tech_signals: list[str] = []
+    description: str = ""
+
+
+class LeadOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    domain: str | None
+    industry: str | None
+    country: str | None
+    city: str | None
+    employees: int | None
+    revenue_usd: int | None
+    ownership: str | None
+    tech_signals: list[str]
+    origin: str
+    status: str
+    completeness: float
+
+
+class ReasonOut(BaseModel):
+    attribute: str
+    direction: str
+    points: float
+    detail: str
+    source_url: str | None
+
+
+class ScoreOut(BaseModel):
+    lead_id: str
+    icp_id: str
+    icp_version: int
+    fit_score: float
+    rule_score: float
+    semantic_score: float | None
+    tier: str
+    completeness: float
+    needs_research: bool
+    reasons: list[ReasonOut]

@@ -1,0 +1,74 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.core.db import get_db
+from app.core.deps import CurrentUser, current_user
+from app.core.errors import AppError, not_found
+from app.core.repository import TenantRepository
+from app.modules.icp.models import Icp
+from app.modules.icp.schemas import IcpIn, IcpOut
+from app.modules.scoring.templates import ICP_TEMPLATES
+
+router = APIRouter(tags=["M03 ICP Management"])
+
+
+class IcpRepo(TenantRepository[Icp]):
+    model = Icp
+
+
+def _repo(db: Session, user: CurrentUser) -> IcpRepo:
+    return IcpRepo(db, user.workspace_id)
+
+
+@router.get("/icps", response_model=list[IcpOut])
+def list_icps(db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    return _repo(db, user).list()
+
+
+@router.post("/icps", response_model=IcpOut, status_code=201)
+def create_icp(data: IcpIn, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    return _repo(db, user).add(Icp(**data.model_dump()))
+
+
+@router.get("/icps/{icp_id}", response_model=IcpOut)
+def get_icp(icp_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    icp = _repo(db, user).get(icp_id)
+    if not icp:
+        raise not_found("icp")
+    return icp
+
+
+@router.put("/icps/{icp_id}", response_model=IcpOut)
+def update_icp(icp_id: str, data: IcpIn, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    icp = _repo(db, user).get(icp_id)
+    if not icp:
+        raise not_found("icp")
+    for k, v in data.model_dump().items():
+        setattr(icp, k, v)
+    icp.version += 1  # every save is a new version; re-scoring follows in Sprint 3
+    db.commit()
+    db.refresh(icp)
+    return icp
+
+
+@router.delete("/icps/{icp_id}", status_code=204)
+def delete_icp(icp_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    repo = _repo(db, user)
+    icp = repo.get(icp_id)
+    if not icp:
+        raise not_found("icp")
+    repo.delete(icp)
+
+
+@router.get("/icp-templates")
+def list_templates(_: CurrentUser = Depends(current_user)):
+    return [{"key": k, "name": t["name"], "description": t["description"]} for k, t in ICP_TEMPLATES.items()]
+
+
+@router.post("/icps/from-template/{key}", response_model=IcpOut, status_code=201)
+def from_template(key: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    t = ICP_TEMPLATES.get(key)
+    if not t:
+        raise AppError(404, "TEMPLATE_NOT_FOUND", "No ICP template with this key.")
+    data = IcpIn(**{k: v for k, v in t.items()})
+    return _repo(db, user).add(Icp(**data.model_dump()))
