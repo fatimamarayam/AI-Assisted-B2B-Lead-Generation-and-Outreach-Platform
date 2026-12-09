@@ -78,3 +78,22 @@ def check_sender_claims(body: str, fact_texts: list[str], seller_texts: list[str
             problems.append("The email says your company specialises in '" + ", ".join(bad) +
                             "', but your business profile does not mention it. Describe only your real services.")
     return problems
+
+
+# --- Dangling opener (found in real test ST-01 run #5) -------------------------------------------------
+# "As a leading tertiary care facility in Ras Al Khaimah, I understand..." makes the sender the hospital.
+_DANGLING = re.compile(r"(?:^|[.!?]\s+|\n)\s*As (?:a|an|the|one of the) [^,.!?\n]{3,120},\s*(I|we)\b", re.I)
+_GENERIC_SUBJECT = re.compile(r"^(enhance|improve|boost|transform|elevate|streamline|optimi[sz]e|revolutioni[sz]e)\b"
+                              r"[\w\s]*\b(operations|business|healthcare|services|solutions|efficiency)\b", re.I)
+
+
+def check_style(subject: str, body: str, company: str = "", subject_too: bool = True) -> list[str]:
+    """Dangling opener blocks approval; a generic subject only triggers a rewrite (subject_too=True)."""
+    problems = []
+    m = _DANGLING.search(body)
+    if m:
+        problems.append(f"The sentence starting '{m.group(0).strip()[:60]}...' says the sender is the prospect. "
+                        "Rewrite it so the prospect is the subject (e.g. 'As a ..., {company} ...').".replace("{company}", company or "the company"))
+    if subject_too and _GENERIC_SUBJECT.search(subject.strip()) and (not company or company.lower() not in subject.lower()):
+        problems.append("The subject is generic. Mention the company or its specific need.")
+    return problems

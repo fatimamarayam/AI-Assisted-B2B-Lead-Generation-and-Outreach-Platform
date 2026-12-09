@@ -35,6 +35,24 @@ def apply_facts_to_company(c: Company, facts: list[Fact]) -> None:
     c.tech_signals = signals
 
 
+def _col(field: str) -> str | None:
+    return COLUMN_FIELDS.get(field) or (field if field in ("employees", "revenue_usd") else None)
+
+
+def clear_agent_values(c: Company, old_agent_facts: list[Fact]) -> None:
+    """Empty the columns that an earlier agent run filled, so the new run's facts replace them (D-19).
+    A value the user typed (one that no earlier agent fact produced) is never touched."""
+    for f in old_agent_facts:
+        col = _col(f.field)
+        if not col:
+            continue
+        value = to_int(f.value) if col in ("employees", "revenue_usd") else f.value
+        if isinstance(value, str) and col != "description":
+            value = value[:200]
+        if value not in (None, "") and getattr(c, col) == value:
+            setattr(c, col, None)
+
+
 def research_one(db, workspace_id: str, company: Company, tools: ResearchTools) -> None:
     started = time.monotonic()
     company.status = "Researching"
@@ -44,6 +62,8 @@ def research_one(db, workspace_id: str, company: Company, tools: ResearchTools) 
     result = run_research(company.name, company.domain, tools, hints_from_icp(default_icp(db, workspace_id)))
     new_facts = result.get("facts", [])
     if new_facts:  # replace earlier agent facts only when this run found something; user facts always stay
+        old = list(db.scalars(select(Fact).where(Fact.company_id == company.id, Fact.origin == "agent")))
+        clear_agent_values(company, old)
         db.execute(delete(Fact).where(Fact.company_id == company.id, Fact.origin == "agent"))
     else:
         result.setdefault("log", []).append("no new facts: earlier facts kept")

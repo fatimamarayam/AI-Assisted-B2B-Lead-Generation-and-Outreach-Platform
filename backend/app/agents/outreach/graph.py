@@ -16,9 +16,10 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from app.agents.outreach.checker import MIN_BODY_WORDS, check_claims, check_length, check_sender_claims
+from app.agents.outreach.checker import MIN_BODY_WORDS, check_claims, check_length, check_sender_claims, check_style
 
 WRITE_RETRIES = 2
+NEEDS_RETRIES = 1
 from app.agents.outreach.schema import Draft, Need
 
 
@@ -68,20 +69,28 @@ def build_graph(tools: OutreachTools, checkpointer=None):
         return "apply_decision" if s.get("decision") else "analyse_needs"
 
     def analyse_needs(s: DraftState) -> DraftState:
-        needs = tools.analyse(s["lead"], s["seller"])
         fact_ids = {f["id"] for f in s["lead"].get("facts", [])}
-        return {"needs": [n.model_dump() for n in needs if n.evidence_fact_id in fact_ids][:2]}
+        kept: list[dict] = []
+        for _ in range(1 + NEEDS_RETRIES):  # small models sometimes return no need or a wrong id (run #5)
+            kept = [n.model_dump() for n in tools.analyse(s["lead"], s["seller"]) if n.evidence_fact_id in fact_ids][:2]
+            if kept or not fact_ids:
+                break
+        return {"needs": kept}
 
     def write_draft(s: DraftState) -> DraftState:
         instruction = s.get("instruction", "")
         d = tools.write(s["lead"], s.get("needs", []), s["seller"], s.get("tone", "consultative"), instruction)
         for _ in range(WRITE_RETRIES):  # small local models sometimes return only the greeting (D-16)
-            if len(re.findall(r"\w+", d.body)) >= MIN_BODY_WORDS:
-                break
+            if len(re.findall(r"\w+", d.body)) < MIN_BODY_WORDS:
+                fix = ("Your last answer had an empty body. The body MUST be 60 to 120 words: greeting, "
+                       "one sentence on a researched fact, how the seller's service helps, and a call to action.")
+            else:
+                style = check_style(d.subject, d.body, s["lead"].get("name", ""))  # D-18
+                if not style:
+                    break
+                fix = "Fix these problems in your last answer: " + " ".join(style)
             d = tools.write(s["lead"], s.get("needs", []), s["seller"], s.get("tone", "consultative"),
-                            (instruction + "\n" if instruction else "") +
-                            "Your last answer had an empty body. The body MUST be 60 to 120 words: greeting, "
-                            "one sentence on a researched fact, how the seller's service helps, and a call to action.")
+                            (instruction + "\n" if instruction else "") + fix)
         facts = s["lead"].get("facts", [])
         fact_ids = {f["id"] for f in facts}
         used = [i for i in d.facts_used if i in fact_ids]
@@ -94,6 +103,7 @@ def build_graph(tools: OutreachTools, checkpointer=None):
         problems = check_length(s["body"], s["seller"].get("max_words", 150))
         problems += check_claims(s["subject"], s["body"], facts + [s["lead"].get("name", "")], _seller_texts(s["seller"]))
         problems += check_sender_claims(s["body"], facts, _seller_texts(s["seller"]), s["seller"].get("company_name", ""))
+        problems += check_style(s["subject"], s["body"], s["lead"].get("name", ""), subject_too=False)
         return {"unsupported": problems, "status": "NeedsFix" if problems else "ReadyForReview", "decision": None}
 
     def human_review(s: DraftState) -> DraftState:
@@ -150,7 +160,8 @@ def default_tools() -> OutreachTools:
         ids = short_ids(lead)
         needs = r.needs if r else []
         for n in needs:
-            n.evidence_fact_id = ids.get(n.evidence_fact_id.strip("[] "), n.evidence_fact_id)
+            m = re.search(r"F\d+", n.evidence_fact_id or "")
+            n.evidence_fact_id = ids.get(m.group(0) if m else n.evidence_fact_id.strip("[] "), n.evidence_fact_id)
         return needs
 
     def write(lead: dict, needs: list[dict], seller: dict, tone: str, instruction: str) -> Draft:

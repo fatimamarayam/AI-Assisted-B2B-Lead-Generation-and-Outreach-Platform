@@ -9,11 +9,14 @@ from app.modules.scoring.engine import Attribute, Exclusion, ScoreResult, score_
 _GOV = re.compile(r"\b(government|ministry|federal|municipal|municipality|state[- ]owned|public sector|authority)\b", re.I)
 _PPP = re.compile(r"\b(public[- ]private|ppp)\b", re.I)
 _PRIVATE = re.compile(r"\bprivate(ly)?\b", re.I)
+# A parent that is itself a company group or holding (e.g. 'Arabian Healthcare Group') means private ownership (D-17).
+_CORP_PARENT = re.compile(r"\b(group|holding|holdings|llc|l\.l\.c|ltd|limited|inc|corp|corporation|investments?|capital|partners)\b\.?", re.I)
 
 
 def ownership_type(v: str | None) -> str | None:
     """Ownership is a TYPE (private, government...). A parent company's name such as 'Arabian Healthcare Group'
-    does not say which type, so it counts as unknown (needs research) instead of a mismatch (D-14)."""
+    is not itself a type. A parent that is a company group or holding means Private (D-17); any other
+    name counts as unknown (needs research) instead of a mismatch (D-14)."""
     if not v:
         return None
     if _GOV.search(v):
@@ -22,6 +25,8 @@ def ownership_type(v: str | None) -> str | None:
         return "Public-private partnership"
     if _PRIVATE.search(v):
         return v
+    if _CORP_PARENT.search(v):
+        return "Private"
     return None
 
 

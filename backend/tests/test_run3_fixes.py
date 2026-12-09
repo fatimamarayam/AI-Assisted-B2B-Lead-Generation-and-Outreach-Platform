@@ -53,7 +53,7 @@ from tests.test_research import TOOLS as RESEARCH_TOOLS  # noqa: E402
 
 
 def test_d14_parent_company_name_is_not_an_ownership_type():
-    assert ownership_type("Arabian Healthcare Group") is None        # unknown, not a mismatch
+    assert ownership_type("Dr Ahmed Al Mansoori") is None             # a person or plain name: unknown, not a mismatch
     assert ownership_type("Ministry of Health and Prevention") == "Government"
     assert ownership_type("Privately held") == "Privately held"
     assert ownership_type("Public-private partnership") == "Public-private partnership"
@@ -95,3 +95,59 @@ def test_d16_greeting_only_body_is_retried(client):
         assert llm.calls == 2 and d["status"] == "ReadyForReview", d
     finally:
         app.dependency_overrides.clear()
+
+
+# --- Sprint 4.6: fixes from real test run #5 ---------------------------------------------------------
+
+def test_d17_company_group_parent_means_private():
+    from app.modules.scoring.service import ownership_type
+    assert ownership_type("Arabian Healthcare Group") == "Private"
+    assert ownership_type("Mubadala Investments") == "Private"
+    assert ownership_type("Ministry of Health") == "Government"
+    assert ownership_type("Dr Ahmed") is None
+
+
+def test_d18_dangling_opener_and_generic_subject():
+    from app.agents.outreach.checker import check_style
+    body = ("Dear RAK Hospital team,\n\nI hope you are well. As a leading tertiary care facility in Ras Al Khaimah, "
+            "I understand the role your hospital plays.")
+    assert check_style("Patient portal idea for RAK Hospital", body, "RAK Hospital", subject_too=False)
+    good = body.replace("I understand the role your hospital plays", "RAK Hospital plays a key role")
+    assert check_style("Patient portal idea for RAK Hospital", good, "RAK Hospital") == []
+    assert check_style("Enhance Your Healthcare Operations with Advanced Solutions", good, "RAK Hospital")
+    assert check_style("Enhance Your Healthcare Operations with Advanced Solutions", good, "RAK Hospital",
+                       subject_too=False) == []
+
+
+def test_d19_new_research_replaces_values_from_old_agent_facts():
+    from types import SimpleNamespace
+    from app.modules.leads.models import Company
+    from app.modules.research.service import apply_facts_to_company, clear_agent_values
+    c = Company(name="RAK Hospital", industry="Hospitals, Respiratory Medicine", city="Dubai", tech_signals=[])
+    old = [SimpleNamespace(field="industry", value="Hospitals, Respiratory Medicine", origin="agent")]
+    clear_agent_values(c, old)
+    assert c.industry is None and c.city == "Dubai"  # user value kept
+    apply_facts_to_company(c, [SimpleNamespace(field="industry", value="Hospitals and Health Care", origin="agent")])
+    assert c.industry == "Hospitals and Health Care"
+
+
+def test_needs_retry_and_loose_fact_id():
+    from app.agents.outreach.graph import build_graph, OutreachTools
+    from app.agents.outreach.schema import Draft, Need
+    calls = {"n": 0}
+
+    def analyse(lead, seller):
+        calls["n"] += 1
+        return [] if calls["n"] == 1 else [Need(need="Long patient waits", evidence_fact_id="f1", matching_service="Patient portals")]
+
+    def write(lead, needs, seller, tone, instruction):
+        assert needs, "needs should reach the writer"
+        return Draft(subject="Patient portal idea for RAK Hospital",
+                     body="Dear RAK Hospital team, " + "RAK Hospital serves many patients in Ras Al Khaimah. " * 6,
+                     facts_used=["f1"])
+
+    g = build_graph(OutreachTools(analyse=analyse, write=write))
+    lead = {"name": "RAK Hospital", "facts": [{"id": "f1", "field": "city", "value": "Ras Al Khaimah", "quote": ""}]}
+    out = g.invoke({"lead": lead, "seller": {"company_name": "NexaSoft", "services": ["Patient portals"]}},
+                   {"configurable": {"thread_id": "t46"}})
+    assert calls["n"] == 2 and out["needs"]
