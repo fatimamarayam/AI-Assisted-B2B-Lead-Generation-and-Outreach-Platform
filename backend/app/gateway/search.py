@@ -10,7 +10,7 @@ def web_search(query: str, max_results: int = 5) -> list[dict]:
     except Exception:  # search provider down or rate limited: research continues with less data
         return []
     return [{"title": h.get("title", ""), "url": h.get("href", ""), "snippet": h.get("body", "")}
-            for h in hits if h.get("href") and not is_blocked(h["href"])]
+            for h in hits if str(h.get("href", "")).startswith("http") and not is_blocked(h["href"])]
 
 
 def news_search(query: str, max_results: int = 5) -> list[dict]:
@@ -21,4 +21,5 @@ def news_search(query: str, max_results: int = 5) -> list[dict]:
     except Exception:
         return []
     return [{"title": h.get("title", ""), "url": h.get("url", ""), "snippet": h.get("body", ""),
-             "date": h.get("date", "")} for h in hits if h.get("url") and not is_blocked(h["url"])]
+             "date": h.get("date", "")} for h in hits
+            if str(h.get("url", "")).startswith("http") and not is_blocked(h["url"])]

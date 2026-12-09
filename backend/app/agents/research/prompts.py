@@ -3,6 +3,8 @@ from the SOURCES below.
 
 Rules:
 - Use ONLY the sources. Never guess. If a field is not stated, do not output it.
+- Always look for: industry, country, city, employees, ownership. These matter most.
+- Only use sources that are about this exact company (not a similarly named one).
 - Every fact needs a "quote": an exact sentence copied from the source, and that source's URL.
 - Personal data: only business names and roles published on official pages (decision_maker). \
 Never output personal email addresses or phone numbers; only generic company contacts (info@, switchboard, contact form).

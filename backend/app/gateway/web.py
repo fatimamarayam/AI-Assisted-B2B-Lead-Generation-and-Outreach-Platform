@@ -26,6 +26,10 @@ class BlockedURL(Exception):
     pass
 
 
+class SiteRefused(Exception):
+    """The site answered 401/403/429 (e.g. Cloudflare bot protection). We respect that and do not retry."""
+
+
 def host_of(url: str) -> str:
     return (urlparse(url).hostname or "").lower()
 
@@ -71,6 +75,8 @@ def fetch_text(url: str) -> str | None:
             r = client.get(url)
         except httpx.HTTPError:
             return None
+        if r.status_code in (401, 403, 429):
+            raise SiteRefused(f"{host_of(url)} refused automated access (HTTP {r.status_code})")
         if r.status_code != 200 or "html" not in r.headers.get("content-type", ""):
             return None
         return trafilatura.extract(r.text, include_comments=False, include_tables=True) or None

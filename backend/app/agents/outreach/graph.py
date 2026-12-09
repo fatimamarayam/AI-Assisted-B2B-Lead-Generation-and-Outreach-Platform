@@ -8,6 +8,7 @@ External LLM calls are injected through OutreachTools so tests run without an LL
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Callable, TypedDict
 
@@ -41,6 +42,18 @@ class DraftState(TypedDict, total=False):
     reject_reason: str
 
 
+_STOP = {"the", "and", "for", "with", "that", "this", "from", "your", "our", "are", "has", "have", "its", "into", "new"}
+
+
+def fact_appears(fact: dict, text: str) -> bool:
+    """Deterministic backup for facts_used: the fact counts as used if most of its key words are in the email."""
+    words = [w for w in re.findall(r"[a-z0-9]+", fact["value"].lower()) if len(w) > 2 and w not in _STOP]
+    if not words:
+        return False
+    t = text.lower()
+    return sum(1 for w in words if w in t) / len(words) >= 0.6
+
+
 def _seller_texts(seller: dict) -> list[str]:
     parts = [seller.get("value_proposition", ""), seller.get("company_name", "")]
     parts += seller.get("services", []) + seller.get("differentiators", [])
@@ -60,9 +73,11 @@ def build_graph(tools: OutreachTools, checkpointer=None):
     def write_draft(s: DraftState) -> DraftState:
         d = tools.write(s["lead"], s.get("needs", []), s["seller"], s.get("tone", "consultative"),
                         s.get("instruction", ""))
-        fact_ids = {f["id"] for f in s["lead"].get("facts", [])}
-        return {"subject": d.subject.strip(), "body": d.body.strip(),
-                "facts_used": [i for i in d.facts_used if i in fact_ids],
+        facts = s["lead"].get("facts", [])
+        fact_ids = {f["id"] for f in facts}
+        used = [i for i in d.facts_used if i in fact_ids]
+        used += [f["id"] for f in facts if f["id"] not in used and fact_appears(f, d.subject + " " + d.body)]
+        return {"subject": d.subject.strip(), "body": d.body.strip(), "facts_used": used,
                 "version": s.get("version", 0) + 1, "decision": None, "instruction": ""}
 
     def fact_check(s: DraftState) -> DraftState:
@@ -110,23 +125,37 @@ def default_tools() -> OutreachTools:
     from app.agents.outreach.schema import Needs
     from app.gateway.llm import chat_model
 
+    # Small models copy short ids (F1, F2) reliably but mangle UUIDs, so prompts use short ids.
+    def short_ids(lead: dict) -> dict[str, str]:
+        return {f"F{i + 1}": f["id"] for i, f in enumerate(lead.get("facts", []))}
+
     def fmt_facts(lead: dict) -> str:
-        return "\n".join(f"[{f['id']}] {f['field']}: {f['value']}" for f in lead.get("facts", []))
+        return "\n".join(f"[F{i + 1}] {f['field']}: {f['value']}" for i, f in enumerate(lead.get("facts", [])))
 
     def analyse(lead: dict, seller: dict) -> list[Need]:
         prompt = NEEDS_V1.format(seller=seller.get("company_name", ""), services=", ".join(seller.get("services", [])),
                                  company=lead["name"], facts=fmt_facts(lead))
         r = chat_model("extract").with_structured_output(Needs).invoke(prompt)
-        return r.needs if r else []
+        ids = short_ids(lead)
+        needs = r.needs if r else []
+        for n in needs:
+            n.evidence_fact_id = ids.get(n.evidence_fact_id.strip("[] "), n.evidence_fact_id)
+        return needs
 
     def write(lead: dict, needs: list[dict], seller: dict, tone: str, instruction: str) -> Draft:
+        names = [f["value"] for f in lead.get("facts", []) if f["field"] == "decision_maker"]
+        greeting = (f"Address the email to {names[0].split(' - ')[0]}." if names
+                    else f"No contact name is known: start with \"Dear {lead['name']} team,\". Do not invent a name.")
         proof = "; ".join(f"{p['title']}: {p.get('result', '')}" for p in seller.get("proof_points", [])[:2]) or "none"
         prompt = WRITE_V1.format(
             sender=seller.get("sender_name") or "the sales team", seller=seller.get("company_name", ""),
             company=lead["name"], tone=tone, max_words=seller.get("max_words", 150), facts=fmt_facts(lead),
             needs="\n".join(f"- {n['need']} (service: {n['matching_service']})" for n in needs) or "- general fit",
             value_prop=seller.get("value_proposition", ""), proof=proof,
-            instruction=f"Extra instruction from the user: {instruction}" if instruction else "")
-        return chat_model("write").with_structured_output(Draft).invoke(prompt)
+            instruction=(greeting + "\n" + (f"Extra instruction from the user: {instruction}" if instruction else "")))
+        d = chat_model("write").with_structured_output(Draft).invoke(prompt)
+        ids = short_ids(lead)
+        d.facts_used = [ids.get(x.strip("[] "), x) for x in d.facts_used]
+        return d
 
     return OutreachTools(analyse=analyse, write=write)

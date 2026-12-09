@@ -3,7 +3,7 @@ import time
 
 from sqlalchemy import delete, select
 
-from app.agents.research.graph import PROMPT_VERSION, ResearchTools, run_research
+from app.agents.research.graph import PROMPT_VERSION, ResearchTools, hints_from_icp, run_research
 from app.core.db import SessionLocal
 from app.modules.leads.importer import to_int
 from app.modules.leads.models import Company
@@ -39,7 +39,9 @@ def research_one(db, workspace_id: str, company: Company, tools: ResearchTools) 
     started = time.monotonic()
     company.status = "Researching"
     db.commit()
-    result = run_research(company.name, company.domain, tools)
+    from app.modules.scoring.service import default_icp
+
+    result = run_research(company.name, company.domain, tools, hints_from_icp(default_icp(db, workspace_id)))
     # Replace earlier agent facts; keep user-entered facts (FR-M05-07)
     db.execute(delete(Fact).where(Fact.company_id == company.id, Fact.origin == "agent"))
     for f in result.get("facts", []):

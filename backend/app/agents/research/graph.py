@@ -35,8 +35,43 @@ class ResearchTools:
     extract: Callable[[str, list[dict]], list[ExtractedFact]]
 
 
+GENERIC_WORDS = {"llc", "l.l.c", "fz", "fzco", "fze", "pjsc", "ltd", "limited", "inc", "co", "company", "the", "and", "&",
+                 "group", "hospital", "hospitals", "clinic", "clinics", "medical", "centre", "center", "healthcare",
+                 "health", "care", "solutions", "services"}
+DIRECTORY_SITES = ("owler.com", "contactout.com", "zoominfo.com", "rocketreach.co", "crunchbase.com", "dnb.com",
+                   "apollo.io", "signalhire.com", "wikipedia.org", "facebook.com", "instagram.com", "x.com",
+                   "twitter.com", "youtube.com", "yelp.com", "glassdoor.com", "indeed.com", "bayt.com")
+TRUSTED_NEWS = ("gulfnews.com", "khaleejtimes.com", "thenationalnews.com", "zawya.com", "wam.ae", "arabianbusiness.com",
+                "gulfbusiness.com", "healthcare.gov.ae", "dha.gov.ae", "doh.gov.ae", "mohap.gov.ae", "reuters.com")
+
+
+def name_tokens(company: str) -> list[str]:
+    words = re.findall(r"[a-z0-9]+", company.lower())
+    distinct = [w for w in words if w not in GENERIC_WORDS]
+    return distinct or words
+
+
+def is_relevant(company: str, text: str) -> bool:
+    """A search hit is about this company only if all of its name words appear (drops 'RAK Ceramics',
+    'RAF Hospital' when looking for 'RAK Hospital')."""
+    t = " " + re.sub(r"[^a-z0-9]+", " ", text.lower()) + " "
+    words = re.findall(r"[a-z0-9]+", company.lower())
+    return all(f" {w} " in t for w in words if w not in {"llc", "fz", "fzco", "fze", "pjsc", "ltd", "inc", "the"})
+
+
+def host(url: str) -> str:
+    m = re.match(r"https?://(?:www\.)?([^/:]+)", url or "")
+    return m.group(1).lower() if m else ""
+
+
+def same_site(url: str, domain: str | None) -> bool:
+    h = host(url)
+    return bool(domain) and (h == domain or h.endswith("." + domain))
+
+
 class ResearchState(TypedDict, total=False):
     company: str
+    hints: list[dict]  # ICP values to look for, e.g. [{"field": "industry", "values": ["Hospital"]}]
     domain: str | None
     started: float
     queries: list[str]
@@ -66,11 +101,12 @@ def build_graph(tools: ResearchTools):
         if s.get("domain"):
             return {"log": s["log"] + [f"website given: {s['domain']}"]}
         hits = tools.search(f"{s['company']} official website")
+        tokens = name_tokens(s["company"])
         domain = None
         for h in hits:
-            m = re.match(r"https?://(?:www\.)?([^/]+)", h["url"])
-            if m:
-                domain = m.group(1).lower()
+            d = host(h["url"])
+            if d and not any(d.endswith(x) for x in DIRECTORY_SITES) and any(t in d for t in tokens):
+                domain = d
                 break
         return {"domain": domain, "searches": s["searches"] + 1,
                 "log": s["log"] + [f"website found: {domain}" if domain else "website not found"]}
@@ -89,6 +125,9 @@ def build_graph(tools: ResearchTools):
                 text = tools.fetch(url)
             except Exception as e:  # blocked or failed page: skip and log (alt flow 4a)
                 log.append(f"skip {url}: {e}")
+                if "refused automated access" in str(e):
+                    log.append("website blocks bots; using search and news results instead")
+                    break
                 continue
             if text and all(d["text"] != text for d in docs):
                 docs.append({"url": url, "text": text[:MAX_CHARS_PER_SOURCE]})
@@ -100,14 +139,22 @@ def build_graph(tools: ResearchTools):
             if searches >= MAX_SEARCHES or _over_budget(s):
                 break
             searches += 1
-            for h in tools.search(q)[:3]:
-                if h.get("snippet"):
-                    docs.append({"url": h["url"], "text": f"{h['title']}. {h['snippet']}"})
+            for h in tools.search(q)[:5]:
+                text = f"{h['title']}. {h.get('snippet', '')}"
+                if h.get("snippet") and (same_site(h["url"], s.get("domain")) or is_relevant(s["company"], text)):
+                    docs.append({"url": h["url"], "text": text})
         if searches < MAX_SEARCHES and not _over_budget(s):
             searches += 1
-            for h in tools.news(s["company"])[:3]:
-                docs.append({"url": h["url"], "text": f"{h.get('date', '')} {h['title']}. {h.get('snippet', '')}"})
-        return {"docs": docs, "searches": searches, "log": s["log"] + [f"{len(docs)} sources collected"]}
+            for h in tools.news(s["company"])[:5]:
+                text = f"{h.get('date', '')} {h['title']}. {h.get('snippet', '')}"
+                if is_relevant(s["company"], text):
+                    docs.append({"url": h["url"], "text": text})
+        seen, unique = set(), []
+        for d in docs:
+            if d["url"] not in seen:
+                seen.add(d["url"])
+                unique.append(d)
+        return {"docs": unique, "searches": searches, "log": s["log"] + [f"{len(unique)} relevant sources collected"]}
 
     def extract(s: ResearchState) -> ResearchState:
         if not s["docs"]:
@@ -124,14 +171,51 @@ def build_graph(tools: ResearchTools):
     def verify(s: ResearchState) -> ResearchState:
         by_url = {d["url"]: _norm(d["text"]) for d in s["docs"]}
         kept, dropped = [], 0
+        untrusted = 0
         for f in s.get("facts", []):
             text = by_url.get(f["source_url"])
-            if text and len(f["quote"]) >= 8 and _norm(f["quote"]) in text:
-                kept.append(f)
-            else:
+            if not (text and len(f["quote"]) >= 8 and _norm(f["quote"]) in text):
                 dropped += 1
-        return {"facts": kept, "dropped": dropped,
-                "log": s["log"] + [f"{len(kept)} facts verified, {dropped} dropped (quote not in source)"]}
+                continue
+            if f["field"] == "decision_maker":  # names only from the company's own site or trusted news (C-03)
+                h = host(f["source_url"])
+                if not (same_site(f["source_url"], s.get("domain")) or any(h.endswith(t) for t in TRUSTED_NEWS)):
+                    untrusted += 1
+                    continue
+            kept.append(f)
+        kept += derive_from_sources(s, kept)
+        return {"facts": kept, "dropped": dropped + untrusted,
+                "log": s["log"] + [f"{len(kept)} facts kept, {dropped} dropped (quote not in source), "
+                                   f"{untrusted} names dropped (untrusted source)"]}
+
+    def derive_from_sources(s: ResearchState, kept: list[dict]) -> list[dict]:
+        """Rule step: if a source sentence about the company names an ICP value (e.g. 'hospital', 'UAE'),
+        record it as a cited fact. Fills industry/country/city when the small LLM missed them."""
+        have = {f["field"] for f in kept}
+        out = []
+        for hint in s.get("hints", []):
+            field = hint["field"]
+            if field in have:
+                continue
+            found = None
+            for d in s["docs"]:
+                about = same_site(d["url"], s.get("domain")) or is_relevant(s["company"], d["text"])
+                if not about:
+                    continue
+                for sentence in re.split(r"(?<=[.!?])\s+", d["text"]):
+                    low = " " + sentence.lower() + " "
+                    for v in hint["values"]:
+                        if re.search(r"\b" + re.escape(v.lower()) + r"s?\b", low):
+                            found = {"field": field, "value": hint.get("canonical", {}).get(v, v),
+                                     "quote": sentence.strip()[:300], "source_url": d["url"], "event_type": None}
+                            break
+                    if found:
+                        break
+                if found:
+                    break
+            if found:
+                out.append(found)
+        return out
 
     g = StateGraph(ResearchState)
     for name, fn in [("plan", plan), ("find_website", find_website), ("read_website", read_website),
@@ -147,9 +231,28 @@ def build_graph(tools: ResearchTools):
     return g.compile()
 
 
-def run_research(company: str, domain: str | None, tools: ResearchTools) -> dict:
+def run_research(company: str, domain: str | None, tools: ResearchTools, hints: list[dict] | None = None) -> dict:
     graph = build_graph(tools)
-    return graph.invoke({"company": company, "domain": domain, "started": time.monotonic()})
+    return graph.invoke({"company": company, "domain": domain, "hints": hints or [], "started": time.monotonic()})
+
+
+def hints_from_icp(icp) -> list[dict]:
+    """Turn ICP attributes into words to look for in sources."""
+    if icp is None:
+        return []
+    out = []
+    for a in icp.attributes:
+        if a["kind"] == "categorical" and a["field"] in ("industry", "ownership"):
+            vals = a.get("values", []) + a.get("related", [])
+            if vals:
+                out.append({"field": a["field"], "values": vals})
+        if a["kind"] == "location":
+            if a.get("values"):
+                out.append({"field": "city", "values": a["values"]})
+            if a.get("countries"):
+                c = a["countries"]
+                out.append({"field": "country", "values": c, "canonical": {v: c[0] for v in c}})
+    return out
 
 
 # ---------- default tools: real web + local LLM ----------

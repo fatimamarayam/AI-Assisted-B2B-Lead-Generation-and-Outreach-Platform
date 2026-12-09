@@ -20,7 +20,7 @@ Documents: SRS (FYP-SRS-01) and SDD (FYP-SDD-01).
 | L2 gateway | robots.txt check, 1 request/s per domain, LinkedIn blocked, DuckDuckGo search, Ollama model router |
 | M06 Scoring | Deterministic FitScore engine, tiers, completeness, "Needs research", top reasons |
 | Frontend | Login/sign-up, sidebar layout, Dashboard, ICPs, Leads with scores and reasons |
-| Tests | 44 pytest tests (scoring, API, tenancy, import, research agent, outreach approval flow, with fake LLM tools) |
+| Tests | 46 pytest tests (scoring, API, tenancy, import, research agent, outreach approval flow, with fake LLM tools) |
 
 Next: real-company evaluation against the manual baseline, usability test, IMAP inbox fetch (optional).
 
@@ -77,3 +77,10 @@ finish with status Failed and the error "LLM not reachable"; everything else sti
 Create a free account at mailtrap.io, open Email Testing > Inboxes > SMTP settings, and copy host,
 port, username and password into Settings > Email sending. Mailtrap catches every email, so nothing
 reaches a real hospital while you test.
+
+## Speed tips for the research agent
+
+On a laptop without a graphics card, research of one company with qwen2.5:7b can take several minutes.
+For faster development put `MODEL_EXTRACT=qwen2.5:3b` in `backend/.env` (run `ollama pull qwen2.5:3b` first)
+and keep the 7B model for the demo on the lab PC. Websites that block bots (HTTP 403, e.g. Cloudflare)
+are respected: the agent logs "website blocks bots" and uses search and news results instead.
