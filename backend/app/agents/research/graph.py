@@ -85,6 +85,10 @@ class ResearchState(TypedDict, total=False):
     searches: int
 
 
+EMPTY_VALUE = re.compile(r"^(not\s+(specified|available|mentioned|found|known|disclosed|stated|provided)|unknown|"
+                         r"n/?a|none|null|nil|-+|tbd|no data|no information)\.?$", re.I)
+
+
 def source_rank(url: str, domain: str | None) -> int:
     """0 = the company's own site, 1 = trusted news or Wikipedia, 2 = business directories, 3 = anything else."""
     h = host(url)
@@ -210,7 +214,11 @@ def build_graph(tools: ResearchTools):
         by_url = {d["url"]: _norm(d["text"]) for d in s["docs"]}
         kept, dropped = [], 0
         untrusted = 0
+        empty = 0
         for f in s.get("facts", []):
+            if EMPTY_VALUE.match(str(f.get("value", "")).strip()):  # "Not specified" is not a fact (D-15)
+                empty += 1
+                continue
             text = by_url.get(f["source_url"])
             if not (text and len(f["quote"]) >= 8 and _norm(f["quote"]) in text):
                 dropped += 1

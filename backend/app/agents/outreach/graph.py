@@ -16,7 +16,9 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from app.agents.outreach.checker import check_claims, check_length, check_sender_claims
+from app.agents.outreach.checker import MIN_BODY_WORDS, check_claims, check_length, check_sender_claims
+
+WRITE_RETRIES = 2
 from app.agents.outreach.schema import Draft, Need
 
 
@@ -71,8 +73,15 @@ def build_graph(tools: OutreachTools, checkpointer=None):
         return {"needs": [n.model_dump() for n in needs if n.evidence_fact_id in fact_ids][:2]}
 
     def write_draft(s: DraftState) -> DraftState:
-        d = tools.write(s["lead"], s.get("needs", []), s["seller"], s.get("tone", "consultative"),
-                        s.get("instruction", ""))
+        instruction = s.get("instruction", "")
+        d = tools.write(s["lead"], s.get("needs", []), s["seller"], s.get("tone", "consultative"), instruction)
+        for _ in range(WRITE_RETRIES):  # small local models sometimes return only the greeting (D-16)
+            if len(re.findall(r"\w+", d.body)) >= MIN_BODY_WORDS:
+                break
+            d = tools.write(s["lead"], s.get("needs", []), s["seller"], s.get("tone", "consultative"),
+                            (instruction + "\n" if instruction else "") +
+                            "Your last answer had an empty body. The body MUST be 60 to 120 words: greeting, "
+                            "one sentence on a researched fact, how the seller's service helps, and a call to action.")
         facts = s["lead"].get("facts", [])
         fact_ids = {f["id"] for f in facts}
         used = [i for i in d.facts_used if i in fact_ids]

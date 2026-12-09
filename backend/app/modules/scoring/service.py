@@ -1,3 +1,4 @@
+import re
 from sqlalchemy import select
 
 from app.modules.icp.models import Icp
@@ -5,12 +6,31 @@ from app.modules.leads.models import Company
 from app.modules.scoring.engine import Attribute, Exclusion, ScoreResult, score_lead
 
 
+_GOV = re.compile(r"\b(government|ministry|federal|municipal|municipality|state[- ]owned|public sector|authority)\b", re.I)
+_PPP = re.compile(r"\b(public[- ]private|ppp)\b", re.I)
+_PRIVATE = re.compile(r"\bprivate(ly)?\b", re.I)
+
+
+def ownership_type(v: str | None) -> str | None:
+    """Ownership is a TYPE (private, government...). A parent company's name such as 'Arabian Healthcare Group'
+    does not say which type, so it counts as unknown (needs research) instead of a mismatch (D-14)."""
+    if not v:
+        return None
+    if _GOV.search(v):
+        return "Government"
+    if _PPP.search(v):
+        return "Public-private partnership"
+    if _PRIVATE.search(v):
+        return v
+    return None
+
+
 def lead_to_dict(c: Company) -> dict:
     return {
         "industry": c.industry, "country": c.country, "city": c.city,
         "location": {"city": c.city, "country": c.country} if (c.city or c.country) else None,
         "employees": c.employees, "revenue_usd": c.revenue_usd,
-        "ownership": c.ownership, "tech_signals": c.tech_signals or [],
+        "ownership": ownership_type(c.ownership), "tech_signals": c.tech_signals or [],
     }
 
 
