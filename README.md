@@ -20,7 +20,7 @@ Documents: SRS (FYP-SRS-01) and SDD (FYP-SDD-01).
 | L2 gateway | robots.txt check, 1 request/s per domain, LinkedIn blocked, DuckDuckGo search, Ollama model router |
 | M06 Scoring | Deterministic FitScore engine, tiers, completeness, "Needs research", top reasons |
 | Frontend | Login/sign-up, sidebar layout, Dashboard, ICPs, Leads with scores and reasons |
-| Tests | 46 pytest tests (scoring, API, tenancy, import, research agent, outreach approval flow, with fake LLM tools) |
+| Tests | 48 pytest tests (scoring, API, tenancy, import, research agent, outreach approval flow, with fake LLM tools) |
 
 Next: real-company evaluation against the manual baseline, usability test, IMAP inbox fetch (optional).
 
@@ -84,3 +84,17 @@ On a laptop without a graphics card, research of one company with qwen2.5:7b can
 For faster development put `MODEL_EXTRACT=qwen2.5:3b` in `backend/.env` (run `ollama pull qwen2.5:3b` first)
 and keep the 7B model for the demo on the lab PC. Websites that block bots (HTTP 403, e.g. Cloudflare)
 are respected: the agent logs "website blocks bots" and uses search and news results instead.
+
+## Evaluating the research agent against manual research
+
+The supervisors asked us to compare the agent with research done by hand. With Ollama running:
+
+```
+cd backend
+.venv\Scripts\activate
+python -m evaluation.evaluate path\to\ICP_Company_Data_Sheet.xlsx --limit 10 --out eval_results.xlsx
+```
+
+The result file has a Summary sheet (precision and recall per field: industry, country, city, employees,
+decision maker) and a Per company sheet coloured green (correct), red (different), yellow (missed by the
+agent) and blue (found only by the agent, to be checked by hand).
