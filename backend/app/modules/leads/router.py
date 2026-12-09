@@ -15,22 +15,13 @@ from app.modules.leads.models import Company, ImportSession
 from app.modules.leads.schemas import (
     ImportCommitIn, ImportPreviewOut, ImportResultOut, LeadIn, LeadOut, PossibleDuplicate, ScoreOut,
 )
-from app.modules.scoring.engine import Attribute, Exclusion, score_lead
+from app.modules.scoring.service import score_company
 
 router = APIRouter(tags=["M04 Leads / M06 Scoring"])
 
 
 class CompanyRepo(TenantRepository[Company]):
     model = Company
-
-
-def lead_to_dict(c: Company) -> dict:
-    return {
-        "industry": c.industry, "country": c.country, "city": c.city,
-        "location": {"city": c.city, "country": c.country} if (c.city or c.country) else None,
-        "employees": c.employees, "revenue_usd": c.revenue_usd,
-        "ownership": c.ownership, "tech_signals": c.tech_signals or [],
-    }
 
 
 @router.post("/leads", response_model=LeadOut, status_code=201)
@@ -68,11 +59,7 @@ def get_score(lead_id: str, icp_id: str, db: Session = Depends(get_db),
         raise not_found("lead")
     if not icp:
         raise not_found("icp")
-    result = score_lead(
-        lead_to_dict(lead),
-        [Attribute(**a) for a in icp.attributes],
-        [Exclusion(**e) for e in icp.exclusions],
-    )
+    result = score_company(lead, icp)
     lead.completeness = result.completeness
     db.commit()
     return ScoreOut(lead_id=lead.id, icp_id=icp.id, icp_version=icp.version, **asdict(result))

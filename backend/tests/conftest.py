@@ -2,6 +2,8 @@ import os
 
 os.environ["DATABASE_URL"] = "sqlite:///./test_leadora.db"
 os.environ["JWT_SECRET"] = "test-secret"
+os.environ["RUN_SCHEDULER"] = "false"
+os.environ["SEND_GAP_SECONDS"] = "0"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

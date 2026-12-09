@@ -23,7 +23,8 @@ MAX_FETCHES = 12  # SDD 3.2 limits
 MAX_SEARCHES = 6
 BUDGET_S = 90
 SITE_PAGES = ["", "about", "about-us", "who-we-are", "services", "contact", "contact-us", "careers", "news"]
-MAX_CHARS_PER_SOURCE = 4000
+MAX_CHARS_PER_SOURCE = 2500
+MAX_TOTAL_CHARS = 20000  # about 5k tokens, fits the 8k context with the prompt and answer
 
 
 @dataclass
@@ -111,7 +112,13 @@ def build_graph(tools: ResearchTools):
     def extract(s: ResearchState) -> ResearchState:
         if not s["docs"]:
             return {"facts": [], "log": s["log"] + ["no sources, nothing extracted"]}
-        facts = tools.extract(s["company"], s["docs"])
+        docs, total = [], 0
+        for d in s["docs"]:  # keep within the model's context window
+            if total + len(d["text"]) > MAX_TOTAL_CHARS:
+                break
+            docs.append(d)
+            total += len(d["text"])
+        facts = tools.extract(s["company"], docs)
         return {"facts": [f.model_dump() for f in facts], "log": s["log"] + [f"{len(facts)} facts proposed"]}
 
     def verify(s: ResearchState) -> ResearchState:

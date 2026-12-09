@@ -28,3 +28,10 @@ export async function upload(path, file) {
   if (!res.ok) throw new Error(data?.error?.message || 'Upload failed.')
   return data
 }
+
+export async function download(path, filename) {
+  const res = await fetch(BASE + path, { headers: { Authorization: `Bearer ${getToken()}` } })
+  if (!res.ok) throw new Error('Download failed.')
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url)
+}

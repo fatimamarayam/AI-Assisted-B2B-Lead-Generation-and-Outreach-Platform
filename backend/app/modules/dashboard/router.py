@@ -1,0 +1,96 @@
+"""Dashboard metrics and CSV export (M10)."""
+import csv
+import io
+from collections import Counter
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.db import get_db
+from app.core.deps import CurrentUser, current_user
+from app.modules.campaigns.models import CampaignLead, Message
+from app.modules.leads.models import Company
+from app.modules.outreach.models import EmailDraft
+from app.modules.replies.models import Reply
+from app.modules.research.models import Fact
+from app.modules.scoring.service import default_icp, score_company
+
+router = APIRouter(tags=["M10 Dashboard"])
+
+
+def _companies(db, ws: str, campaign_id: str | None) -> list[Company]:
+    q = select(Company).where(Company.workspace_id == ws)
+    if campaign_id:
+        q = q.where(Company.id.in_(select(CampaignLead.company_id).where(CampaignLead.campaign_id == campaign_id)))
+    return list(db.scalars(q))
+
+
+@router.get("/dashboard/funnel")
+def funnel(campaign_id: str | None = None, icp_id: str | None = None, db: Session = Depends(get_db),
+           user: CurrentUser = Depends(current_user)):
+    ws = user.workspace_id
+    companies = _companies(db, ws, campaign_id)
+    ids = {c.id for c in companies}
+    icp = default_icp(db, ws, icp_id)
+    qualified = sum(1 for c in companies if icp and score_company(c, icp).tier in ("Hot", "Warm"))
+    drafts = [d for d in db.scalars(select(EmailDraft).where(EmailDraft.workspace_id == ws)) if d.company_id in ids]
+    sent = {m.company_id for m in db.scalars(select(Message).where(Message.workspace_id == ws, Message.status == "Sent"))
+            if m.company_id in ids}
+    replies = [r for r in db.scalars(select(Reply).where(Reply.workspace_id == ws)) if r.company_id in ids]
+    replied = {r.company_id for r in replies}
+    interested = {r.company_id for r in replies if r.label == "Interested"}
+    stages = [
+        ("Leads", len(companies)),
+        ("Researched", sum(1 for c in companies if c.status not in ("New", "Researching"))),
+        ("Qualified (Hot/Warm)", qualified),
+        ("Drafted", len({d.company_id for d in drafts})),
+        ("Approved", len({d.company_id for d in drafts if d.status in ("Approved", "Sent")})),
+        ("Sent", len(sent)),
+        ("Replied", len(replied)),
+        ("Interested", len(interested)),
+    ]
+    return {"stages": [{"stage": s, "count": n} for s, n in stages],
+            "reply_rate": round(len(replied) / len(sent), 3) if sent else 0.0,
+            "positive_reply_rate": round(len(interested) / len(sent), 3) if sent else 0.0}
+
+
+@router.get("/dashboard/stats")
+def stats(icp_id: str | None = None, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    ws = user.workspace_id
+    icp = default_icp(db, ws, icp_id)
+    tiers: Counter = Counter()
+    buckets = [0] * 10  # 0-9, 10-19, ... 90-100
+    for c in _companies(db, ws, None):
+        if not icp:
+            break
+        r = score_company(c, icp)
+        tiers[r.tier] += 1
+        if r.tier != "Disqualified":
+            buckets[min(int(r.fit_score // 10), 9)] += 1
+    triggers = Counter(f.event_type or "other" for f in db.scalars(
+        select(Fact).where(Fact.workspace_id == ws, Fact.field == "trigger_event")))
+    return {"icp_id": icp.id if icp else None,
+            "tiers": {t: tiers.get(t, 0) for t in ("Hot", "Warm", "Cold", "Disqualified")},
+            "score_histogram": [{"range": f"{i * 10}-{i * 10 + 9 if i < 9 else 100}", "count": n} for i, n in enumerate(buckets)],
+            "top_triggers": [{"type": t, "count": n} for t, n in triggers.most_common(5)]}
+
+
+@router.get("/leads-export.csv")
+def export_csv(icp_id: str | None = None, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    ws = user.workspace_id
+    icp = default_icp(db, ws, icp_id)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Company", "Website", "Industry", "Country", "City", "Employees", "Ownership", "Status",
+                "FitScore", "Tier", "Completeness", "Top reasons"])
+    for c in _companies(db, ws, None):
+        r = score_company(c, icp) if icp else None
+        w.writerow([c.name, c.domain or "", c.industry or "", c.country or "", c.city or "", c.employees or "",
+                    c.ownership or "", c.status, r.fit_score if r else "", r.tier if r else "",
+                    f"{round(r.completeness * 100)}%" if r else "",
+                    "; ".join(f"{x.direction}{x.detail}" for x in r.reasons) if r else ""])
+    buf.seek(0)
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": "attachment; filename=leadora_leads.csv"})

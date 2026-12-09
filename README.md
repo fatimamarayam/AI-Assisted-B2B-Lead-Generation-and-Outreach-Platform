@@ -4,7 +4,7 @@ AI-assisted B2B lead generation and outreach platform (Namal University BSCS FYP
 
 Documents: SRS (FYP-SRS-01) and SDD (FYP-SDD-01).
 
-## Status: Sprints 1 to 3 done
+## Status: Sprints 1 to 4 done (all 10 modules have a working MVP)
 
 | Area | Done |
 |---|---|
@@ -14,12 +14,15 @@ Documents: SRS (FYP-SRS-01) and SDD (FYP-SDD-01).
 | M05 Research agent | LangGraph workflow: find website, read site pages, web + news search, LLM extraction, quote verification; every fact saved with its source; background jobs with retries; manual facts override; agent run log |
 | M02 Business Profile | Services, value proposition, proof points, tone, sender (Settings screen) |
 | M07 Outreach | LangGraph: needs analysis, email writer, rule-based fact check (every number must come from a fact), human-review interrupt; Approve / Edit / Regenerate / Reject; full version history; Review queue screen |
+| M08 Campaigns and Delivery | Campaigns, SMTP settings (password encrypted), test email, send queue (approved only, opt-out check, footer with unsubscribe link, daily limit, 60 s gap, retries, never sends twice), scheduler every minute |
+| M09 Replies and Follow-ups | Paste a reply; rules + LLM label it (Interested, Not now, Objection, Referral, Unsubscribe, Out of office); user override; follow-up reminders after 4 days, max 2, stopped by any reply |
+| M10 Dashboard | Funnel per campaign, reply rates, tier split, top trigger events, follow-ups due, CSV export |
 | L2 gateway | robots.txt check, 1 request/s per domain, LinkedIn blocked, DuckDuckGo search, Ollama model router |
 | M06 Scoring | Deterministic FitScore engine, tiers, completeness, "Needs research", top reasons |
 | Frontend | Login/sign-up, sidebar layout, Dashboard, ICPs, Leads with scores and reasons |
-| Tests | 37 pytest tests (scoring, API, tenancy, import, research agent, outreach approval flow, with fake LLM tools) |
+| Tests | 44 pytest tests (scoring, API, tenancy, import, research agent, outreach approval flow, with fake LLM tools) |
 
-Next sprints: campaigns and sending (M08), replies (M09), dashboard (M10).
+Next: real-company evaluation against the manual baseline, usability test, IMAP inbox fetch (optional).
 
 ## Run with Docker (lab PC)
 
@@ -68,3 +71,9 @@ docker-compose.yml       db (Postgres + pgvector), api, web
 Install Ollama on the PC, then run `ollama pull qwen2.5:7b` (or `qwen2.5:3b` on the laptop).
 Set `MODEL_EXTRACT=qwen2.5:3b` in `.env` to use the smaller model. Without Ollama, research jobs
 finish with status Failed and the error "LLM not reachable"; everything else still works.
+
+## Sending email safely while testing
+
+Create a free account at mailtrap.io, open Email Testing > Inboxes > SMTP settings, and copy host,
+port, username and password into Settings > Email sending. Mailtrap catches every email, so nothing
+reaches a real hospital while you test.

@@ -5,7 +5,8 @@ import AuthPage from './pages/AuthPage'
 import Dashboard from './pages/Dashboard'
 import Icps from './pages/Icps'
 import Leads from './pages/Leads'
-import Placeholder from './pages/Placeholder'
+import Campaigns from './pages/Campaigns'
+import Inbox from './pages/Inbox'
 import Review from './pages/Review'
 import Settings from './pages/Settings'
 
@@ -22,9 +23,9 @@ export default function App() {
         <Route path="/" element={<Dashboard />} />
         <Route path="/icps" element={<Icps />} />
         <Route path="/leads" element={<Leads />} />
-        <Route path="/campaigns" element={<Placeholder title="Campaigns" sprint="Sprint 6" />} />
+        <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/review" element={<Review />} />
-        <Route path="/inbox" element={<Placeholder title="Inbox" sprint="Sprint 7" />} />
+        <Route path="/inbox" element={<Inbox />} />
         <Route path="/settings" element={<Settings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

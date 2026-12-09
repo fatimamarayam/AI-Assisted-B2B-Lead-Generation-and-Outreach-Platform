@@ -16,12 +16,20 @@ class Settings(BaseSettings):
     lockout_minutes: int = 15
     cors_origins: list[str] = ["http://localhost:5173"]
 
+    public_base_url: str = "http://localhost:8000"  # used in unsubscribe links
+    run_scheduler: bool = True
+    send_gap_seconds: int = 60  # FR-M08-03
+    followup_days: int = 4  # FR-M09-04
+    max_followups: int = 2
+
     # LLM gateway (L2). Used from Sprint 2 onwards.
     ollama_base_url: str = "http://host.docker.internal:11434"
     model_extract: str = "qwen2.5:7b"
     model_write: str = "qwen2.5:7b"
     model_classify: str = "qwen2.5:3b"
     model_embed: str = "nomic-embed-text"
+    llm_num_ctx: int = 8192  # tokens the model reads at once
+    llm_timeout_s: int = 300
 
 
 @lru_cache

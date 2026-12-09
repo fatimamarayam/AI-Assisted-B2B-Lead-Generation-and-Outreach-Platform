@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import SmtpSettings from '../components/SmtpSettings'
 
 const EMPTY = { company_name: '', website: '', industry: '', headquarters: '', services: [], value_proposition: '',
   differentiators: [], proof_points: [], tone: 'consultative', max_words: 150, sender_name: '', signature: '' }
@@ -22,6 +23,7 @@ export default function Settings() {
   }
 
   return (
+    <div className="space-y-10">
     <form onSubmit={save} className="max-w-3xl space-y-4">
       <h1 className="text-2xl font-bold">Settings: Business Profile</h1>
       <p className="text-sm text-slate">Leadora uses this to match leads and to write emails in your voice.</p>
@@ -46,5 +48,7 @@ export default function Settings() {
       </div>
       <div className="flex items-center gap-3"><button className="btn">Save profile</button><span className="text-sm text-slate">{msg}</span></div>
     </form>
+    <SmtpSettings />
+    </div>
   )
 }

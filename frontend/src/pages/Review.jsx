@@ -12,6 +12,8 @@ export default function Review() {
   const [text, setText] = useState({ subject: '', body: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [to, setTo] = useState('')
+  const [sendMsg, setSendMsg] = useState('')
 
   async function load() {
     const [d, l] = await Promise.all([api('/drafts'), api('/leads?size=200')])
@@ -29,6 +31,16 @@ export default function Review() {
     try {
       const d = await api(`/drafts/${current.id}${path}`, { method: path ? 'POST' : 'PUT', body })
       setCurrent(d); setText({ subject: d.subject, body: d.body }); load()
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+
+  async function send() {
+    setBusy(true); setError(''); setSendMsg('')
+    try {
+      await api(`/drafts/${current.id}/send`, { method: 'POST', body: { to_email: to } })
+      const r = await api('/messages/process', { method: 'POST' })
+      setSendMsg(r.sent ? 'Sent.' : 'Queued. It will be sent within a minute.')
+      setCurrent(await api(`/drafts/${current.id}`)); load()
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
@@ -77,7 +89,13 @@ export default function Review() {
                 <button className="btn-ghost" disabled={busy} onClick={() => act('/reject', { reason: prompt('Reason for rejecting? (optional)') || '' })}>Reject</button>
               </div>
             )}
-            {current.status === 'Approved' && <p className="text-sm text-teal">Approved. It will be sent from the campaign (next sprint).</p>}
+            {current.status === 'Approved' && (
+              <div className="flex flex-wrap items-center gap-2 rounded bg-mist p-2">
+                <span className="text-sm">Approved. Send to:</span>
+                <input className="input w-72" type="email" placeholder="generic company email, e.g. info@…" value={to} onChange={(e) => setTo(e.target.value)} />
+                <button className="btn" disabled={busy || !to} onClick={send}>Send</button>
+              </div>)}
+            {current.status === 'Sent' && <p className="text-sm text-teal">Sent. {sendMsg}</p>}
           </div>
         ) : <div className="card text-sm text-slate">Select a draft to review it.</div>}
 

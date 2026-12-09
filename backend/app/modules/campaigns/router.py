@@ -1,0 +1,239 @@
+from datetime import datetime
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import HTMLResponse
+from jose import JWTError, jwt
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.crypto import encrypt
+from app.core.db import get_db
+from app.core.deps import CurrentUser, current_user, require_admin
+from app.core.errors import AppError, not_found
+from app.modules.campaigns import service
+from app.modules.campaigns.models import Campaign, CampaignLead, FollowUp, MailSettings, Message
+from app.modules.leads.models import Company
+from app.modules.outreach.models import EmailDraft
+
+router = APIRouter(tags=["M08 Campaigns and Email Delivery"])
+
+
+# ---------- campaigns ----------
+class CampaignIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    icp_id: str | None = None
+
+
+class CampaignOut(CampaignIn):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    status: str
+    lead_ids: list[str] = []
+
+
+def _campaign(db, user, cid) -> Campaign:
+    c = db.scalar(select(Campaign).where(Campaign.id == cid, Campaign.workspace_id == user.workspace_id))
+    if not c:
+        raise not_found("campaign")
+    return c
+
+
+def _out(db, c: Campaign) -> CampaignOut:
+    ids = list(db.scalars(select(CampaignLead.company_id).where(CampaignLead.campaign_id == c.id)))
+    return CampaignOut(id=c.id, name=c.name, icp_id=c.icp_id, status=c.status, lead_ids=ids)
+
+
+@router.get("/campaigns", response_model=list[CampaignOut])
+def list_campaigns(db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    return [_out(db, c) for c in db.scalars(select(Campaign).where(Campaign.workspace_id == user.workspace_id))]
+
+
+@router.post("/campaigns", response_model=CampaignOut, status_code=201)
+def create_campaign(data: CampaignIn, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    c = Campaign(workspace_id=user.workspace_id, **data.model_dump())
+    db.add(c)
+    db.commit()
+    return _out(db, c)
+
+
+class CampaignPatch(BaseModel):
+    name: str | None = None
+    status: str | None = Field(default=None, pattern="^(Active|Archived)$")
+
+
+@router.patch("/campaigns/{cid}", response_model=CampaignOut)
+def update_campaign(cid: str, data: CampaignPatch, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    c = _campaign(db, user, cid)
+    for k, v in data.model_dump(exclude_none=True).items():
+        setattr(c, k, v)
+    db.commit()
+    return _out(db, c)
+
+
+class LeadIds(BaseModel):
+    lead_ids: list[str] = Field(min_length=1)
+
+
+@router.post("/campaigns/{cid}/leads", response_model=CampaignOut)
+def add_leads(cid: str, data: LeadIds, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    c = _campaign(db, user, cid)
+    have = set(db.scalars(select(CampaignLead.company_id).where(CampaignLead.campaign_id == cid)))
+    valid = set(db.scalars(select(Company.id).where(Company.id.in_(data.lead_ids), Company.workspace_id == user.workspace_id)))
+    for lid in valid - have:
+        db.add(CampaignLead(workspace_id=user.workspace_id, campaign_id=cid, company_id=lid))
+    db.commit()
+    return _out(db, c)
+
+
+# ---------- SMTP settings ----------
+class SmtpIn(BaseModel):
+    host: str = Field(min_length=1)
+    port: int = Field(default=587, ge=1, le=65535)
+    username: str = ""
+    password: str | None = Field(default=None, description="Leave empty to keep the saved password.")
+    use_tls: bool = True
+    sender_name: str = Field(min_length=1)
+    sender_email: EmailStr
+    company_address: str = ""
+    daily_limit: int = Field(default=50, ge=1, le=500)
+
+
+class SmtpOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    host: str
+    port: int
+    username: str
+    use_tls: bool
+    sender_name: str
+    sender_email: str
+    company_address: str
+    daily_limit: int
+    password_set: bool = False
+
+
+@router.get("/settings/smtp", response_model=SmtpOut | None)
+def get_smtp(db: Session = Depends(get_db), user: CurrentUser = Depends(require_admin)):
+    ms = db.scalar(select(MailSettings).where(MailSettings.workspace_id == user.workspace_id))
+    return None if not ms else SmtpOut.model_validate(ms).model_copy(update={"password_set": bool(ms.password_enc)})
+
+
+@router.put("/settings/smtp", response_model=SmtpOut)
+def save_smtp(data: SmtpIn, db: Session = Depends(get_db), user: CurrentUser = Depends(require_admin)):
+    ms = db.scalar(select(MailSettings).where(MailSettings.workspace_id == user.workspace_id)) \
+        or MailSettings(workspace_id=user.workspace_id)
+    for k, v in data.model_dump(exclude={"password"}).items():
+        setattr(ms, k, v)
+    if data.password:
+        ms.password_enc = encrypt(data.password)  # never stored or returned in plain text
+    db.add(ms)
+    db.commit()
+    return SmtpOut.model_validate(ms).model_copy(update={"password_set": bool(ms.password_enc)})
+
+
+class TestIn(BaseModel):
+    to_email: EmailStr
+
+
+@router.post("/settings/smtp/test")
+def test_smtp(data: TestIn, db: Session = Depends(get_db), user: CurrentUser = Depends(require_admin)):
+    ms = db.scalar(select(MailSettings).where(MailSettings.workspace_id == user.workspace_id))
+    if not ms:
+        raise AppError(409, "SMTP_MISSING", "Save your SMTP settings first.")
+    try:
+        service._smtp_sender(ms)(data.to_email, "Leadora test email", "Your Leadora email settings work.")
+    except Exception as e:
+        raise AppError(400, "SMTP_FAILED", f"Could not send: {e}", "Check host, port, username and password.")
+    return {"ok": True}
+
+
+# ---------- sending ----------
+class SendIn(BaseModel):
+    to_email: EmailStr
+
+
+class MessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    draft_id: str | None
+    direction: str
+    to_email: str
+    subject: str
+    body: str
+    status: str
+    error: str | None
+    sent_at: datetime | None
+    created_at: datetime
+
+
+@router.post("/drafts/{draft_id}/send", response_model=MessageOut, status_code=202)
+def send_draft(draft_id: str, data: SendIn, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    d = db.scalar(select(EmailDraft).where(EmailDraft.id == draft_id, EmailDraft.workspace_id == user.workspace_id))
+    if not d:
+        raise not_found("draft")
+    return service.queue_draft(db, user.workspace_id, d, data.to_email)
+
+
+@router.post("/messages/process")
+def process_now(db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    """Send queued emails now (the scheduler also does this every minute)."""
+    return service.process_queue(db, user.workspace_id)
+
+
+@router.get("/leads/{lead_id}/messages", response_model=list[MessageOut])
+def lead_messages(lead_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    return list(db.scalars(select(Message).where(Message.company_id == lead_id, Message.workspace_id == user.workspace_id)
+                           .order_by(Message.created_at)))
+
+
+# ---------- follow-ups ----------
+class FollowUpOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    company_id: str
+    step: int
+    due_at: datetime
+    status: str
+    company_name: str = ""
+
+
+@router.get("/follow-ups", response_model=list[FollowUpOut])
+def follow_ups(due: str | None = None, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    from app.core.db import utcnow
+    q = select(FollowUp, Company.name).join(Company, Company.id == FollowUp.company_id).where(
+        FollowUp.workspace_id == user.workspace_id, FollowUp.status == "Open")
+    rows = db.execute(q.order_by(FollowUp.due_at)).all()
+    out = [FollowUpOut.model_validate(f).model_copy(update={"company_name": n}) for f, n in rows]
+    if due == "today":
+        now = utcnow()
+        out = [f for f in out if service.aware(f.due_at) <= now]
+    return out
+
+
+@router.post("/follow-ups/{fid}/done", response_model=FollowUpOut)
+def follow_up_done(fid: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    f = db.scalar(select(FollowUp).where(FollowUp.id == fid, FollowUp.workspace_id == user.workspace_id))
+    if not f:
+        raise not_found("follow-up")
+    f.status = "Done"
+    db.commit()
+    return f
+
+
+# ---------- public unsubscribe link (FR-M08-05) ----------
+public = APIRouter(tags=["Public"])
+
+
+@public.get("/unsubscribe/{token}", response_class=HTMLResponse)
+def unsubscribe(token: str, db: Session = Depends(get_db)):
+    s = get_settings()
+    try:
+        data = jwt.decode(token, s.jwt_secret, algorithms=[s.jwt_algorithm])
+        assert data.get("p") == "unsub"
+    except (JWTError, AssertionError):
+        return HTMLResponse("<p>This link is not valid.</p>", status_code=400)
+    service.add_opt_out(db, data["ws"], data["email"], "Unsubscribe link")
+    db.commit()
+    return "<p>You have been unsubscribed. You will not receive further emails from this sender.</p>"
