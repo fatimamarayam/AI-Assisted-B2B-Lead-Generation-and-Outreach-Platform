@@ -33,3 +33,48 @@ def check_length(body: str, max_words: int = 150) -> list[str]:
     if n > max_words + 40:
         return [f"The email body is too long ({n} words, limit {max_words})."]
     return []
+
+
+# --- Claims about the seller (found in real test ST-01 run #3) ---------------------------------------
+# The model wrote "we specialise ... particularly in respiratory medicine" because the prospect's industry
+# tag said so. A sentence where the seller describes its own speciality may only use words from the
+# seller's business profile (or common sector words). Words that come from the prospect's facts are flagged.
+
+_CLAIM = re.compile(r"specializ|specialis|particularly|expert|expertise|focus(ed|es)? on|dedicated to|leader in|leading")
+_SELF = re.compile(r"\b(we|our|us)\b")
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+_COMMON = {
+    "about", "advanced", "after", "around", "based", "better", "business", "businesses", "company", "companies",
+    "customers", "digital", "efficiency", "enhance", "experience", "growth", "help", "helping", "improve",
+    "innovative", "modern", "offering", "offerings", "operational", "organisations", "organizations", "partner",
+    "particularly", "provide", "providers", "providing", "quality", "services", "software", "solutions",
+    "specialise", "specialize", "support", "systems", "tailored", "teams", "their", "these", "those", "through",
+    "which", "while", "would", "years",
+    # sector words a seller to this industry may always use
+    "hospital", "clinic", "healthcare", "health", "medical", "patient", "provider", "doctor", "nurse",
+}
+
+
+def _stem(w: str) -> str:
+    return w[:-2] if w.endswith("es") and len(w) > 5 else w[:-1] if w.endswith("s") and len(w) > 4 else w
+
+
+def _vocab(texts: list[str]) -> set[str]:
+    return {_stem(w) for t in texts for w in re.findall(r"[a-z]+", t.lower())}
+
+
+def check_sender_claims(body: str, fact_texts: list[str], seller_texts: list[str], seller_name: str = "") -> list[str]:
+    seller_words = _vocab(seller_texts) | {_stem(w) for w in _COMMON}
+    prospect_words = _vocab(fact_texts)
+    problems = []
+    for sentence in _SENTENCE.split(body):
+        low = sentence.lower()
+        about_them = re.sub(r"\byour (\w+ )?(focus|expertise|specialt|speciali[sz])\w*", "", low)  # their speciality, fine
+        if not (_CLAIM.search(about_them) and (_SELF.search(low) or (seller_name and seller_name.lower() in low))):
+            continue
+        bad = sorted({w for w in re.findall(r"[a-z]{5,}", low)
+                      if _stem(w) in prospect_words and _stem(w) not in seller_words})
+        if bad:
+            problems.append("The email says your company specialises in '" + ", ".join(bad) +
+                            "', but your business profile does not mention it. Describe only your real services.")
+    return problems

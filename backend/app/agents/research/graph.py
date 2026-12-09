@@ -8,6 +8,7 @@ External calls are injected through `ResearchTools`, so tests run without intern
 """
 from __future__ import annotations
 
+import html
 import re
 import time
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ BUDGET_S = 90
 SITE_PAGES = ["", "about", "about-us", "who-we-are", "services", "contact", "contact-us", "careers", "news"]
 MAX_CHARS_PER_SOURCE = 2500
 MAX_TOTAL_CHARS = 20000  # about 5k tokens, fits the 8k context with the prompt and answer
+MAX_SOURCES_TO_LLM = 12  # the best sources only: 30 snippets made a CPU-only run take 400 s
 
 
 @dataclass
@@ -81,6 +83,22 @@ class ResearchState(TypedDict, total=False):
     log: list[str]
     fetches: int
     searches: int
+
+
+def source_rank(url: str, domain: str | None) -> int:
+    """0 = the company's own site, 1 = trusted news or Wikipedia, 2 = business directories, 3 = anything else."""
+    h = host(url)
+    if same_site(url, domain):
+        return 0
+    if h.endswith(TRUSTED_NEWS) or h.endswith("wikipedia.org"):
+        return 1
+    if h.endswith(DIRECTORY_SITES):
+        return 2
+    return 3
+
+
+def rank_sources(docs: list[dict], domain: str | None) -> list[dict]:
+    return sorted(docs, key=lambda d: source_rank(d["url"], domain))  # stable: search order kept within a rank
 
 
 def _over_budget(s: ResearchState) -> bool:
@@ -150,7 +168,7 @@ def build_graph(tools: ResearchTools):
                 continue
             kept = 0
             for h in hits[:6]:
-                text = f"{h['title']}. {h.get('snippet', '')}"
+                text = html.unescape(f"{h['title']}. {h.get('snippet', '')}")
                 if h.get("snippet") and (same_site(h["url"], s.get("domain")) or is_relevant(s["company"], text)):
                     docs.append({"url": h["url"], "text": text})
                     kept += 1
@@ -161,7 +179,7 @@ def build_graph(tools: ResearchTools):
                 news = tools.news(s["company"])
                 kept = 0
                 for h in news[:5]:
-                    text = f"{h.get('date', '')} {h['title']}. {h.get('snippet', '')}"
+                    text = html.unescape(f"{h.get('date', '')} {h['title']}. {h.get('snippet', '')}")
                     if is_relevant(s["company"], text):
                         docs.append({"url": h["url"], "text": text})
                         kept += 1
@@ -179,13 +197,14 @@ def build_graph(tools: ResearchTools):
         if not s["docs"]:
             return {"facts": [], "log": s["log"] + ["no sources, nothing extracted"]}
         docs, total = [], 0
-        for d in s["docs"]:  # keep within the model's context window
-            if total + len(d["text"]) > MAX_TOTAL_CHARS:
+        for d in rank_sources(s["docs"], s.get("domain")):  # best first, within the model's context window
+            if len(docs) >= MAX_SOURCES_TO_LLM or total + len(d["text"]) > MAX_TOTAL_CHARS:
                 break
             docs.append(d)
             total += len(d["text"])
         facts = tools.extract(s["company"], docs)
-        return {"facts": [f.model_dump() for f in facts], "log": s["log"] + [f"{len(facts)} facts proposed"]}
+        return {"facts": [f.model_dump() for f in facts],
+                "log": s["log"] + [f"{len(docs)} of {len(s['docs'])} sources sent to the AI", f"{len(facts)} facts proposed"]}
 
     def verify(s: ResearchState) -> ResearchState:
         by_url = {d["url"]: _norm(d["text"]) for d in s["docs"]}

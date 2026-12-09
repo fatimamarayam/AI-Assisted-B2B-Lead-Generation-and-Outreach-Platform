@@ -16,7 +16,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from app.agents.outreach.checker import check_claims, check_length
+from app.agents.outreach.checker import check_claims, check_length, check_sender_claims
 from app.agents.outreach.schema import Draft, Need
 
 
@@ -84,6 +84,7 @@ def build_graph(tools: OutreachTools, checkpointer=None):
         facts = [f"{f['value']} {f.get('quote', '')}" for f in s["lead"].get("facts", [])]
         problems = check_length(s["body"], s["seller"].get("max_words", 150))
         problems += check_claims(s["subject"], s["body"], facts + [s["lead"].get("name", "")], _seller_texts(s["seller"]))
+        problems += check_sender_claims(s["body"], facts, _seller_texts(s["seller"]), s["seller"].get("company_name", ""))
         return {"unsupported": problems, "status": "NeedsFix" if problems else "ReadyForReview", "decision": None}
 
     def human_review(s: DraftState) -> DraftState:
@@ -153,6 +154,7 @@ def default_tools() -> OutreachTools:
             company=lead["name"], tone=tone, max_words=seller.get("max_words", 150), facts=fmt_facts(lead),
             needs="\n".join(f"- {n['need']} (service: {n['matching_service']})" for n in needs) or "- general fit",
             value_prop=seller.get("value_proposition", ""), proof=proof,
+            services=", ".join(seller.get("services", [])) or "see value proposition",
             instruction=(greeting + "\n" + (f"Extra instruction from the user: {instruction}" if instruction else "")))
         d = chat_model("write").with_structured_output(Draft).invoke(prompt)
         ids = short_ids(lead)

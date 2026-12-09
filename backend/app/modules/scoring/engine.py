@@ -6,6 +6,9 @@ m_i in [0, 1] is how well the lead matches attribute i (SDD 4.3).
 """
 from __future__ import annotations
 
+import html
+import re
+
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -69,7 +72,38 @@ class ScoreResult:
 
 
 def _norm(v: Any) -> str:
-    return str(v).strip().lower()
+    return html.unescape(str(v)).strip().lower()
+
+
+_SPLIT = re.compile(r"\s*[,;|/]\s*|\s+&\s+")
+
+
+def _parts(v: str) -> list[str]:
+    """'Hospitals and Health Care, Hospitals & Clinics' -> the whole text plus each listed part."""
+    return [v] + [p for p in _SPLIT.split(v) if p and p != v]
+
+
+def _mentions(text: str, term: str) -> bool:
+    """Whole-word match that also accepts a plural ('hospitals' mentions 'hospital')."""
+    return re.search(r"\b" + re.escape(term) + r"(s|es)?\b", text) is not None
+
+
+def _categorical(value: Any, values: list, related: list) -> float:
+    v = _norm(value)
+    want = {_norm(x) for x in values}
+    near = {_norm(x) for x in related}
+    parts = _parts(v)
+    # 1) exact value, or one exact item of a combined label (directories list several industries)
+    if any(p in want for p in parts):
+        return 1.0
+    if any(p in near for p in parts):
+        return 0.5
+    # 2) the label mentions an ICP value as a word, e.g. 'Hospitals and Health Care' mentions 'Hospital'
+    if any(_mentions(v, w) for w in want):
+        return 1.0
+    if any(_mentions(v, w) for w in near):
+        return 0.5
+    return 0.0
 
 
 def match(attr: Attribute, value: Any) -> float | None:
@@ -77,12 +111,7 @@ def match(attr: Attribute, value: Any) -> float | None:
     if value is None or value == "" or value == []:
         return None
     if attr.kind == "categorical":
-        v = _norm(value)
-        if v in {_norm(x) for x in attr.values}:
-            return 1.0
-        if v in {_norm(x) for x in attr.related}:
-            return 0.5
-        return 0.0
+        return _categorical(value, attr.values, attr.related)
     if attr.kind == "range":
         x = float(value)
         lo = attr.min if attr.min is not None else float("-inf")
