@@ -79,3 +79,15 @@ def test_tenant_isolation(client):
     assert client.get(f"/api/v1/icps/{icp['id']}", headers=h2).status_code == 404
     assert client.get("/api/v1/leads", headers=h2).json() == []
     assert client.get(f"/api/v1/leads/{lead['id']}/score", params={"icp_id": icp["id"]}, headers=h2).status_code == 404
+
+
+def test_delete_lead_removes_it_and_is_tenant_scoped(client):
+    from tests.conftest import register
+    a = register(client, "del-a@example.com")
+    b = register(client, "del-b@example.com")
+    lead = client.post("/api/v1/leads", json={"name": "Delete Me Clinic", "website": "deleteme.example"}, headers=a).json()
+    assert client.delete(f"/api/v1/leads/{lead['id']}", headers=b).status_code == 404  # other workspace
+    assert client.delete(f"/api/v1/leads/{lead['id']}", headers=a).status_code == 204
+    assert client.get(f"/api/v1/leads/{lead['id']}", headers=a).status_code == 404
+    # the same website can be added again afterwards
+    assert client.post("/api/v1/leads", json={"name": "Delete Me Clinic", "website": "deleteme.example"}, headers=a).status_code == 201

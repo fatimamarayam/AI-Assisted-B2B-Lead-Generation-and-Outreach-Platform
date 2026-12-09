@@ -71,6 +71,16 @@ export default function Leads() {
     try { await api('/leads', { method: 'POST', body }); setForm(EMPTY); load() } catch (err) { setError(err.message) }
   }
 
+  async function removeSelected() {
+    const names = leads.filter((l) => selected.includes(l.id)).map((l) => l.name).join(', ')
+    if (!window.confirm(`Delete ${selected.length} lead(s): ${names}? Their facts, drafts and history are deleted too.`)) return
+    setError('')
+    try {
+      for (const id of selected) await api(`/leads/${id}`, { method: 'DELETE' })
+      setSelected([]); setDetail(null); load()
+    } catch (err) { setError(err.message) }
+  }
+
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
   const sorted = [...leads].sort((a, b) => (scores[b.id]?.fit_score ?? -1) - (scores[a.id]?.fit_score ?? -1))
 
@@ -105,6 +115,9 @@ export default function Leads() {
         </button>
         <button className="btn-ghost" disabled={!selected.length || (job && ['Queued', 'Running'].includes(job.status))} onClick={draftEmails}>
           Draft email for {selected.length || ''} selected
+        </button>
+        <button className="btn-ghost text-red-700" disabled={!selected.length || (job && ['Queued', 'Running'].includes(job.status))} onClick={removeSelected}>
+          Delete {selected.length || ''} selected
         </button>
         {job && <span className="text-sm text-slate">{job.label || 'Research'} job: {job.status}, {job.done}/{job.total} done{job.failed ? `, ${job.failed} failed` : ''}{job.label && job.status === 'Done' ? ' · open the Review queue' : ''}</span>}
       </div>

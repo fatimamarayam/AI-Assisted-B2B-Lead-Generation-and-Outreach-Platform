@@ -50,6 +50,25 @@ def get_lead(lead_id: str, db: Session = Depends(get_db), user: CurrentUser = De
     return lead
 
 
+@router.delete("/leads/{lead_id}", status_code=204)
+def delete_lead(lead_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    """Delete a lead and everything about it: facts, agent runs, drafts, campaign links, messages,
+    follow-ups and replies (FR-M04-06). Done explicitly so it also works where SQLite foreign keys are off."""
+    from sqlalchemy import delete as sql_delete
+    from app.modules.campaigns.models import CampaignLead, FollowUp, Message
+    from app.modules.outreach.models import EmailDraft
+    from app.modules.replies.models import Reply
+    from app.modules.research.models import AgentRun, Fact
+
+    lead = CompanyRepo(db, user.workspace_id).get(lead_id)
+    if not lead:
+        raise not_found("lead")
+    for model in (FollowUp, Reply, Message, CampaignLead, EmailDraft, Fact, AgentRun):
+        db.execute(sql_delete(model).where(model.company_id == lead.id, model.workspace_id == user.workspace_id))
+    db.delete(lead)
+    db.commit()
+
+
 @router.get("/leads/{lead_id}/score", response_model=ScoreOut)
 def get_score(lead_id: str, icp_id: str, db: Session = Depends(get_db),
               user: CurrentUser = Depends(current_user)):
