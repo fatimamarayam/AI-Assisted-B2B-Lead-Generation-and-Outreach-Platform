@@ -42,9 +42,12 @@ def research_one(db, workspace_id: str, company: Company, tools: ResearchTools) 
     from app.modules.scoring.service import default_icp
 
     result = run_research(company.name, company.domain, tools, hints_from_icp(default_icp(db, workspace_id)))
-    # Replace earlier agent facts; keep user-entered facts (FR-M05-07)
-    db.execute(delete(Fact).where(Fact.company_id == company.id, Fact.origin == "agent"))
-    for f in result.get("facts", []):
+    new_facts = result.get("facts", [])
+    if new_facts:  # replace earlier agent facts only when this run found something; user facts always stay
+        db.execute(delete(Fact).where(Fact.company_id == company.id, Fact.origin == "agent"))
+    else:
+        result.setdefault("log", []).append("no new facts: earlier facts kept")
+    for f in new_facts:
         db.add(Fact(workspace_id=workspace_id, company_id=company.id, field=f["field"], value=f["value"],
                     source_url=f["source_url"], quote=f["quote"], event_type=f.get("event_type"), origin="agent"))
     if not company.domain and result.get("domain"):

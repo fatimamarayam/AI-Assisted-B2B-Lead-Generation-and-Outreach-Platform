@@ -55,3 +55,31 @@ def test_relevance_and_fact_matching():
     assert not is_relevant("RAK Hospital", "RAF Hospital Cosford")
     assert fact_appears({"value": "New 150-bed wing in 2026"}, "Congratulations on the new 150-bed wing opening in 2026")
     assert not fact_appears({"value": "Accredited by JCI"}, "We build hospital software")
+
+
+def test_search_failure_is_logged_not_hidden():
+    from app.gateway.search import SearchUnavailable
+
+    def down(q):
+        raise SearchUnavailable("search failed (RatelimitException: 202 Ratelimit)")
+    r = run_research("RAK Hospital", "rakhospital.com", ResearchTools(search=down, news=down, fetch=refuse, extract=extract), HINTS)
+    assert any("Ratelimit" in line for line in r["log"]) and r["facts"] == []
+
+
+def test_empty_run_keeps_earlier_facts(client):
+    from app.main import app
+    from app.modules.research.router import get_tools
+    from tests.conftest import register
+    from tests.test_research import TOOLS
+    empty = ResearchTools(search=lambda q: [], news=lambda q: [], fetch=lambda u: None, extract=lambda c, d: [])
+    try:
+        h = register(client)
+        lead = client.post("/api/v1/leads", headers=h, json={"name": "Sample Hospital Dubai"}).json()
+        app.dependency_overrides[get_tools] = lambda: TOOLS
+        client.post("/api/v1/research", headers=h, json={"lead_ids": [lead["id"]]})
+        before = len(client.get(f"/api/v1/leads/{lead['id']}/facts", headers=h).json())
+        app.dependency_overrides[get_tools] = lambda: empty
+        client.post("/api/v1/research", headers=h, json={"lead_ids": [lead["id"]]})
+        assert len(client.get(f"/api/v1/leads/{lead['id']}/facts", headers=h).json()) == before > 0
+    finally:
+        app.dependency_overrides.clear()

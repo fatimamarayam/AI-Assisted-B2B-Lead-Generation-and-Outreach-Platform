@@ -16,7 +16,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from app.agents.outreach.checker import check_claims
+from app.agents.outreach.checker import check_claims, check_length
 from app.agents.outreach.schema import Draft, Need
 
 
@@ -82,7 +82,8 @@ def build_graph(tools: OutreachTools, checkpointer=None):
 
     def fact_check(s: DraftState) -> DraftState:
         facts = [f"{f['value']} {f.get('quote', '')}" for f in s["lead"].get("facts", [])]
-        problems = check_claims(s["subject"], s["body"], facts + [s["lead"].get("name", "")], _seller_texts(s["seller"]))
+        problems = check_length(s["body"], s["seller"].get("max_words", 150))
+        problems += check_claims(s["subject"], s["body"], facts + [s["lead"].get("name", "")], _seller_texts(s["seller"]))
         return {"unsupported": problems, "status": "NeedsFix" if problems else "ReadyForReview", "decision": None}
 
     def human_review(s: DraftState) -> DraftState:

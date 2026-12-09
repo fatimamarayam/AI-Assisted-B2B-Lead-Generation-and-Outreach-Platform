@@ -20,7 +20,7 @@ Documents: SRS (FYP-SRS-01) and SDD (FYP-SDD-01).
 | L2 gateway | robots.txt check, 1 request/s per domain, LinkedIn blocked, DuckDuckGo search, Ollama model router |
 | M06 Scoring | Deterministic FitScore engine, tiers, completeness, "Needs research", top reasons |
 | Frontend | Login/sign-up, sidebar layout, Dashboard, ICPs, Leads with scores and reasons |
-| Tests | 48 pytest tests (scoring, API, tenancy, import, research agent, outreach approval flow, with fake LLM tools) |
+| Tests | 51 pytest tests (scoring, API, tenancy, import, research agent, outreach approval flow, with fake LLM tools) |
 
 Next: real-company evaluation against the manual baseline, usability test, IMAP inbox fetch (optional).
 

@@ -20,7 +20,7 @@ from app.agents.research.prompts import EXTRACT_V1, PROMPT_VERSION
 from app.agents.research.schema import ExtractedFact, Extraction
 
 MAX_FETCHES = 12  # SDD 3.2 limits
-MAX_SEARCHES = 6
+MAX_SEARCHES = 5
 BUDGET_S = 90
 SITE_PAGES = ["", "about", "about-us", "who-we-are", "services", "contact", "contact-us", "careers", "news"]
 MAX_CHARS_PER_SOURCE = 2500
@@ -100,7 +100,10 @@ def build_graph(tools: ResearchTools):
     def find_website(s: ResearchState) -> ResearchState:
         if s.get("domain"):
             return {"log": s["log"] + [f"website given: {s['domain']}"]}
-        hits = tools.search(f"{s['company']} official website")
+        try:
+            hits = tools.search(f"{s['company']} official website")
+        except Exception as e:
+            return {"domain": None, "searches": s["searches"] + 1, "log": s["log"] + [f"website search: {e}"]}
         tokens = name_tokens(s["company"])
         domain = None
         for h in hits:
@@ -134,27 +137,43 @@ def build_graph(tools: ResearchTools):
         return {"docs": docs, "fetches": fetches, "log": log + [f"read {len(docs)} site pages"]}
 
     def search_web(s: ResearchState) -> ResearchState:
-        docs, searches = list(s["docs"]), s["searches"]
-        for q in s["queries"]:
+        docs, searches, log = list(s["docs"]), s["searches"], list(s["log"])
+        queries = [s["company"]] + s["queries"]  # the plain name first: usually the best results
+        for q in queries:
             if searches >= MAX_SEARCHES or _over_budget(s):
                 break
             searches += 1
-            for h in tools.search(q)[:5]:
+            try:
+                hits = tools.search(q)
+            except Exception as e:
+                log.append(f"search '{q}': {e}")
+                continue
+            kept = 0
+            for h in hits[:6]:
                 text = f"{h['title']}. {h.get('snippet', '')}"
                 if h.get("snippet") and (same_site(h["url"], s.get("domain")) or is_relevant(s["company"], text)):
                     docs.append({"url": h["url"], "text": text})
-        if searches < MAX_SEARCHES and not _over_budget(s):
+                    kept += 1
+            log.append(f"search '{q}': {len(hits)} results, {kept} about this company")
+        if searches < MAX_SEARCHES + 1 and not _over_budget(s):
             searches += 1
-            for h in tools.news(s["company"])[:5]:
-                text = f"{h.get('date', '')} {h['title']}. {h.get('snippet', '')}"
-                if is_relevant(s["company"], text):
-                    docs.append({"url": h["url"], "text": text})
+            try:
+                news = tools.news(s["company"])
+                kept = 0
+                for h in news[:5]:
+                    text = f"{h.get('date', '')} {h['title']}. {h.get('snippet', '')}"
+                    if is_relevant(s["company"], text):
+                        docs.append({"url": h["url"], "text": text})
+                        kept += 1
+                log.append(f"news: {len(news)} results, {kept} about this company")
+            except Exception as e:
+                log.append(f"news: {e}")
         seen, unique = set(), []
         for d in docs:
             if d["url"] not in seen:
                 seen.add(d["url"])
                 unique.append(d)
-        return {"docs": unique, "searches": searches, "log": s["log"] + [f"{len(unique)} relevant sources collected"]}
+        return {"docs": unique, "searches": searches, "log": log + [f"{len(unique)} relevant sources collected"]}
 
     def extract(s: ResearchState) -> ResearchState:
         if not s["docs"]:

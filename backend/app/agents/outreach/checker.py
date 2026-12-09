@@ -21,3 +21,15 @@ def check_claims(subject: str, body: str, fact_texts: list[str], seller_texts: l
         if n not in known:
             problems.append(f"The number '{n}' is not supported by any researched fact.")
     return problems
+
+
+MIN_BODY_WORDS = 30
+
+
+def check_length(body: str, max_words: int = 150) -> list[str]:
+    n = len(re.findall(r"\w+", body))
+    if n < MIN_BODY_WORDS:
+        return [f"The email body is too short ({n} words). Regenerate it or write more."]
+    if n > max_words + 40:
+        return [f"The email body is too long ({n} words, limit {max_words})."]
+    return []

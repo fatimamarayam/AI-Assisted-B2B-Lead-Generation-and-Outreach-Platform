@@ -1,7 +1,7 @@
 """Background scheduler (APScheduler): sends queued emails every minute for every workspace."""
 import logging
 
-from sqlalchemy import distinct, select
+from sqlalchemy import select
 
 from app.core.db import SessionLocal
 
@@ -14,7 +14,7 @@ def send_all_queues() -> None:
 
     db = SessionLocal()
     try:
-        for ws in db.scalars(select(distinct(Message.workspace_id)).where(Message.status == "Queued")):
+        for ws in db.scalars(select(Message.workspace_id).where(Message.status == "Queued").distinct()):
             try:
                 process_queue(db, ws)
             except Exception:

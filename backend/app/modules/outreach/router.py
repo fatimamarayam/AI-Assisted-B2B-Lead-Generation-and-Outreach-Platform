@@ -83,6 +83,12 @@ def create_drafts(data: DraftsIn, background: BackgroundTasks, db: Session = Dep
                                                   Company.workspace_id == user.workspace_id)))
     if not leads:
         raise not_found("lead")
+    from app.modules.research.models import Fact
+    with_facts = set(db.scalars(select(Fact.company_id).where(Fact.company_id.in_([c.id for c in leads]))))
+    if not with_facts:
+        raise AppError(409, "RESEARCH_FIRST", "These leads have no researched facts, so the email can't be personal.",
+                       "Run Research on them first.")
+    leads = [c for c in leads if c.id in with_facts]
     drafts = [EmailDraft(workspace_id=user.workspace_id, company_id=c.id, campaign_id=data.campaign_id,
                          tone=data.tone or profile.tone) for c in leads]
     db.add_all(drafts)
