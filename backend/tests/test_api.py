@@ -91,3 +91,18 @@ def test_delete_lead_removes_it_and_is_tenant_scoped(client):
     assert client.get(f"/api/v1/leads/{lead['id']}", headers=a).status_code == 404
     # the same website can be added again afterwards
     assert client.post("/api/v1/leads", json={"name": "Delete Me Clinic", "website": "deleteme.example"}, headers=a).status_code == 201
+
+
+def test_only_one_default_icp(client):
+    from tests.conftest import register
+    h = register(client, "icp-default@example.com")
+    body = {"name": "A", "is_default": True,
+            "attributes": [{"field": "industry", "kind": "categorical", "weight": 5, "values": ["Hospital"]}]}
+    a = client.post("/api/v1/icps", json=body, headers=h).json()
+    b = client.post("/api/v1/icps", json={**body, "name": "B"}, headers=h).json()
+    icps = {i["id"]: i for i in client.get("/api/v1/icps", headers=h).json()}
+    assert icps[b["id"]]["is_default"] and not icps[a["id"]]["is_default"]
+    r = client.put(f"/api/v1/icps/{a['id']}", json={**body, "name": "A2"}, headers=h).json()
+    assert r["version"] == 2
+    icps = {i["id"]: i for i in client.get("/api/v1/icps", headers=h).json()}
+    assert icps[a["id"]]["is_default"] and not icps[b["id"]]["is_default"]

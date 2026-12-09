@@ -20,6 +20,14 @@ def _repo(db: Session, user: CurrentUser) -> IcpRepo:
     return IcpRepo(db, user.workspace_id)
 
 
+def _only_one_default(db: Session, user: CurrentUser, keep_id: str) -> None:
+    """At most one default ICP per workspace (the one research and drafting use)."""
+    for other in _repo(db, user).list():
+        if other.id != keep_id and other.is_default:
+            other.is_default = False
+    db.commit()
+
+
 @router.get("/icps", response_model=list[IcpOut])
 def list_icps(db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
     return _repo(db, user).list()
@@ -27,7 +35,10 @@ def list_icps(db: Session = Depends(get_db), user: CurrentUser = Depends(current
 
 @router.post("/icps", response_model=IcpOut, status_code=201)
 def create_icp(data: IcpIn, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
-    return _repo(db, user).add(Icp(**data.model_dump()))
+    icp = _repo(db, user).add(Icp(**data.model_dump()))
+    if icp.is_default:
+        _only_one_default(db, user, icp.id)
+    return icp
 
 
 @router.get("/icps/{icp_id}", response_model=IcpOut)
@@ -45,8 +56,10 @@ def update_icp(icp_id: str, data: IcpIn, db: Session = Depends(get_db), user: Cu
         raise not_found("icp")
     for k, v in data.model_dump().items():
         setattr(icp, k, v)
-    icp.version += 1  # every save is a new version; re-scoring follows in Sprint 3
+    icp.version += 1  # every save is a new version (FR-M03-04)
     db.commit()
+    if icp.is_default:
+        _only_one_default(db, user, icp.id)
     db.refresh(icp)
     return icp
 
