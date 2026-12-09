@@ -97,3 +97,20 @@ def check_style(subject: str, body: str, company: str = "", subject_too: bool = 
     if subject_too and _GENERIC_SUBJECT.search(subject.strip()) and (not company or company.lower() not in subject.lower()):
         problems.append("The subject is generic. Mention the company or its specific need.")
     return problems
+
+
+# --- Greeting and signature (run #6: the draft had neither; the profile signature was never added) -----
+_SIGN_OFF = re.compile(r"\n\s*(best regards|kind regards|warm regards|regards|sincerely|best wishes|many thanks)\b"
+                       r"[\s\S]*$", re.I)
+_GREETING = re.compile(r"^\s*(dear|hello|hi|good (morning|afternoon|day))\b[^\n]*", re.I)
+
+
+def ensure_greeting_and_signature(body: str, greeting: str, signature: str) -> str:
+    body = body.strip()
+    if not _GREETING.match(body):
+        body = f"{greeting}\n\n{body}"
+    sig = signature.strip()
+    if sig:  # replace whatever sign-off the model wrote with the profile's real signature
+        body = _SIGN_OFF.sub("", body).rstrip()
+        body = f"{body}\n\n{sig}"
+    return body

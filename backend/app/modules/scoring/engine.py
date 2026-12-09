@@ -126,7 +126,9 @@ def match(attr: Attribute, value: Any) -> float | None:
         return max(0.0, 1.0 - gap / span) if span > 0 else 0.0
     if attr.kind == "location":
         city, country = (value.get("city"), value.get("country")) if isinstance(value, dict) else (value, None)
-        if city and _norm(city) in {_norm(x) for x in attr.values}:
+        cities = {_norm(x) for x in attr.values}
+        # 'Al Qusaidat, Ras Al Khaimah' is in Ras Al Khaimah: match any comma part of the city (run #6)
+        if city and ({_norm(city)} | {_norm(p) for p in re.split(r"[,/|]", city)}) & cities:
             return 1.0
         if country and _norm(country) in {_norm(x) for x in attr.countries}:
             return 0.7

@@ -25,7 +25,7 @@ def lead_payload(db, company: Company) -> dict:
 
 def seller_payload(p: BusinessProfile) -> dict:
     return {k: getattr(p, k) for k in ("company_name", "services", "value_proposition", "differentiators",
-                                        "proof_points", "tone", "max_words", "sender_name")}
+                                        "proof_points", "tone", "max_words", "sender_name", "signature")}
 
 
 def _cfg(draft_id: str) -> dict:

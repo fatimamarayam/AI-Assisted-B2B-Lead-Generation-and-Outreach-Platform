@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 import re
 import time
+from datetime import date
 from dataclasses import dataclass
 from typing import Callable, TypedDict
 from urllib.parse import urljoin
@@ -26,6 +27,7 @@ BUDGET_S = 90
 SITE_PAGES = ["", "about", "about-us", "who-we-are", "services", "contact", "contact-us", "careers", "news"]
 MAX_CHARS_PER_SOURCE = 2500
 MAX_TOTAL_CHARS = 20000  # about 5k tokens, fits the 8k context with the prompt and answer
+TRIGGER_MAX_AGE_YEARS = 2  # trigger events must be recent (last ~24 months)
 MAX_SOURCES_TO_LLM = 12  # the best sources only: 30 snippets made a CPU-only run take 400 s
 
 
@@ -111,6 +113,12 @@ def _over_budget(s: ResearchState) -> bool:
 
 def _norm(t: str) -> str:
     return re.sub(r"\s+", " ", t).strip().lower()
+
+
+def too_old(text: str) -> bool:
+    """True when every year in the text is more than TRIGGER_MAX_AGE_YEARS ago (D-23)."""
+    years = [int(y) for y in re.findall(r"\b(19\d\d|20\d\d)\b", text)]
+    return bool(years) and max(years) < date.today().year - TRIGGER_MAX_AGE_YEARS
 
 
 def build_graph(tools: ResearchTools):
@@ -215,6 +223,7 @@ def build_graph(tools: ResearchTools):
         kept, dropped = [], 0
         untrusted = 0
         empty = 0
+        old = 0
         for f in s.get("facts", []):
             if EMPTY_VALUE.match(str(f.get("value", "")).strip()):  # "Not specified" is not a fact (D-15)
                 empty += 1
@@ -222,6 +231,9 @@ def build_graph(tools: ResearchTools):
             text = by_url.get(f["source_url"])
             if not (text and len(f["quote"]) >= 8 and _norm(f["quote"]) in text):
                 dropped += 1
+                continue
+            if f["field"] == "trigger_event" and too_old(f"{f.get('value', '')} {f.get('quote', '')}"):
+                old += 1  # a 2009 lab opening is not a reason to write today (D-23)
                 continue
             if f["field"] == "decision_maker":  # names only from the company's own site or trusted news (C-03)
                 h = host(f["source_url"])
@@ -232,7 +244,8 @@ def build_graph(tools: ResearchTools):
         kept += derive_from_sources(s, kept)
         return {"facts": kept, "dropped": dropped + untrusted,
                 "log": s["log"] + [f"{len(kept)} facts kept, {dropped} dropped (quote not in source), "
-                                   f"{untrusted} names dropped (untrusted source)"]}
+                                   f"{untrusted} names dropped (untrusted source), {old} trigger events older than "
+                                   f"{TRIGGER_MAX_AGE_YEARS} years dropped"]}
 
     def derive_from_sources(s: ResearchState, kept: list[dict]) -> list[dict]:
         """Rule step: if a source sentence about the company names an ICP value (e.g. 'hospital', 'UAE'),

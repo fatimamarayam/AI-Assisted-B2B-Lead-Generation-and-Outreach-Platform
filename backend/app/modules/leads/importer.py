@@ -79,22 +79,25 @@ def similar(a: str, b: str) -> float:
 
 
 def to_int(value: str) -> int | None:
-    """Accept '1,200', '1200', '200-500' (takes the midpoint), '$90M'."""
+    """Accept '1,200', '1200', '200-500' (takes the midpoint), '$90M', '791 (as of June 2026)'."""
     if not value:
         return None
     s = value.lower().replace(",", "").replace("$", "").replace("usd", "").strip()
+    # Dates are not part of the number: drop '(…)' notes and 'as of / in / since <year>' (D-20).
+    s = re.sub(r"\([^)]*\)", " ", s)
+    s = re.sub(r"\b(as of|as at|in|since|by|from|until|updated)\b[^0-9]*\b(19|20)\d\d\b", " ", s).strip()
     mult = 1
-    if s.endswith("m"):
-        mult, s = 1_000_000, s[:-1]
-    elif s.endswith("b"):
-        mult, s = 1_000_000_000, s[:-1]
-    elif s.endswith("k"):
-        mult, s = 1_000, s[:-1]
+    unit = re.search(r"\d\s*(k|thousand|m|mn|million|b|bn|billion)\b", s)
+    if unit:
+        mult = {"k": 1_000, "thousand": 1_000, "b": 1_000_000_000, "bn": 1_000_000_000,
+                "billion": 1_000_000_000}.get(unit.group(1), 1_000_000)
+    rng = re.fullmatch(r"\D*(\d+(?:\.\d+)?)\s*[a-z]*\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)\D*", s)
+    if rng:  # only an explicit range ('200-500', '200 to 500') takes the midpoint
+        return int((float(rng.group(1)) + float(rng.group(2))) / 2 * mult)
     nums = re.findall(r"\d+(?:\.\d+)?", s)
     if not nums:
         return None
-    vals = [float(n) for n in nums[:2]]
-    return int(sum(vals) / len(vals) * mult)
+    return int(float(nums[0]) * mult)
 
 
 def map_row(row: dict, mapping: dict[str, str | None]) -> dict:

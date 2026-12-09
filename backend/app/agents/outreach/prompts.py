@@ -1,4 +1,4 @@
-PROMPT_VERSION = "outreach.v3"
+PROMPT_VERSION = "outreach.v4"
 
 NEEDS_V1 = """You are a B2B sales analyst for {seller}. Seller services: {services}.
 Below are researched FACTS about the prospect "{company}". Pick 1 or 2 likely business needs that one of
@@ -32,5 +32,8 @@ Rules:
 - Subject: at most 8 words, specific to {company} or its need (for example "Patient portal idea for {company}").
   No generic subjects such as "Enhance your operations".
 {instruction}
-End with one simple call to action (a short call next week).
+- Do not state the prospect's problems as facts ("you face the challenge of ..."). Present the need as a
+  possibility, e.g. "Hospitals of your size often ..." or "... may help".
+- Start the body with the greeting line. End with one polite question as the call to action, e.g.
+  "Would you be open to a 15-minute call next week?". Never ask the prospect to call or contact us.
 """

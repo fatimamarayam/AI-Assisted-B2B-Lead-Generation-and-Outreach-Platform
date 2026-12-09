@@ -151,3 +151,39 @@ def test_needs_retry_and_loose_fact_id():
     out = g.invoke({"lead": lead, "seller": {"company_name": "NexaSoft", "services": ["Patient portals"]}},
                    {"configurable": {"thread_id": "t46"}})
     assert calls["n"] == 2 and out["needs"]
+
+
+# --- Sprint 4.7: fixes from real test run #6 ---------------------------------------------------------
+
+def test_d20_year_is_not_part_of_employee_count():
+    from app.modules.leads.importer import to_int
+    assert to_int("791 (as of June 2026)") == 791
+    assert to_int("791 as of 2026") == 791
+    assert to_int("200-500") == 350
+    assert to_int("200 to 500 employees") == 350
+    assert to_int("8,000+") == 8000
+    assert to_int("$90M") == 90_000_000
+    assert to_int("1.2 billion") == 1_200_000_000
+    assert to_int("500 team members") == 500
+
+
+def test_d21_greeting_and_profile_signature_added():
+    from app.agents.outreach.checker import ensure_greeting_and_signature
+    body = "As a tertiary care hospital, RAK Hospital serves many patients.\n\nBest regards,\nSara"
+    out = ensure_greeting_and_signature(body, "Dear RAK Hospital team,", "Best regards,\nSara Malik, NexaSoft Solutions")
+    assert out.startswith("Dear RAK Hospital team,")
+    assert out.endswith("Sara Malik, NexaSoft Solutions") and out.count("Best regards") == 1
+
+
+def test_d24_city_part_matches_icp_city():
+    from app.modules.scoring.engine import Attribute, match
+    a = Attribute(field="location", kind="location", weight=1, values=["Ras Al Khaimah"], countries=["United Arab Emirates"])
+    assert match(a, {"city": "Al Qusaidat, Ras Al Khaimah", "country": "United Arab Emirates"}) == 1.0
+
+
+def test_d23_old_trigger_event_dropped():
+    from datetime import date
+    from app.agents.research.graph import too_old
+    assert too_old("Opening of the first Catheterization Laboratory in 2009")
+    assert not too_old(f"New oncology wing opened in {date.today().year}")
+    assert not too_old("Plans a new wing")  # no year: keep it

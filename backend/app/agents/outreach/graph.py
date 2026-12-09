@@ -16,7 +16,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from app.agents.outreach.checker import MIN_BODY_WORDS, check_claims, check_length, check_sender_claims, check_style
+from app.agents.outreach.checker import (MIN_BODY_WORDS, check_claims, check_length, check_sender_claims, check_style,
+                                         ensure_greeting_and_signature)
 
 WRITE_RETRIES = 2
 NEEDS_RETRIES = 1
@@ -64,6 +65,18 @@ def _seller_texts(seller: dict) -> list[str]:
     return parts
 
 
+def greeting_for(lead: dict) -> str:
+    names = [f["value"] for f in lead.get("facts", []) if f["field"] == "decision_maker"]
+    return f"Dear {names[0].split(' - ')[0].strip()}," if names else f"Dear {lead.get('name', '')} team,"
+
+
+def signature_for(seller: dict) -> str:
+    if (seller.get("signature") or "").strip():
+        return "Best regards,\n" + seller["signature"].strip()
+    name = seller.get("sender_name") or ""
+    return "Best regards,\n" + ", ".join(x for x in (name, seller.get("company_name", "")) if x)
+
+
 def build_graph(tools: OutreachTools, checkpointer=None):
     def route_start(s: DraftState) -> str:
         return "apply_decision" if s.get("decision") else "analyse_needs"
@@ -91,6 +104,7 @@ def build_graph(tools: OutreachTools, checkpointer=None):
                 fix = "Fix these problems in your last answer: " + " ".join(style)
             d = tools.write(s["lead"], s.get("needs", []), s["seller"], s.get("tone", "consultative"),
                             (instruction + "\n" if instruction else "") + fix)
+        d.body = ensure_greeting_and_signature(d.body, greeting_for(s["lead"]), signature_for(s["seller"]))
         facts = s["lead"].get("facts", [])
         fact_ids = {f["id"] for f in facts}
         used = [i for i in d.facts_used if i in fact_ids]
