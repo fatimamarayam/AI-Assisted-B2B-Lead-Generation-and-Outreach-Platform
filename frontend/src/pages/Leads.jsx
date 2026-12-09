@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import ImportWizard from '../components/ImportWizard'
 
 const TIER_STYLE = {
   Hot: 'bg-lime text-teal', Warm: 'bg-amber-200 text-amber-900',
@@ -15,6 +16,28 @@ export default function Leads() {
   const [form, setForm] = useState(EMPTY)
   const [error, setError] = useState('')
   const [detail, setDetail] = useState(null)
+  const [facts, setFacts] = useState([])
+  const [selected, setSelected] = useState([])
+  const [job, setJob] = useState(null)
+
+  async function research() {
+    setError('')
+    try {
+      let j = await api('/research', { method: 'POST', body: { lead_ids: selected } })
+      setJob(j)
+      while (j.status === 'Queued' || j.status === 'Running') {
+        await new Promise((r) => setTimeout(r, 2000))
+        j = await api(`/jobs/${j.id}`); setJob(j)
+      }
+      setSelected([]); load()
+    } catch (err) { setError(err.message) }
+  }
+
+  async function openDetail(l, s) {
+    setDetail({ lead: l, score: s })
+    setFacts(await api(`/leads/${l.id}/facts`).catch(() => []))
+  }
+  const toggle = (id) => setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
 
   const load = () => api('/leads').then(setLeads).catch((e) => setError(e.message))
   useEffect(() => {
@@ -61,18 +84,28 @@ export default function Leads() {
         {error && <p className="text-sm text-red-700 sm:col-span-4">{error}</p>}
       </form>
 
+      <ImportWizard onDone={load} />
+
+      <div className="flex items-center gap-3">
+        <button className="btn" disabled={!selected.length || (job && ['Queued', 'Running'].includes(job.status))} onClick={research}>
+          Research {selected.length || ''} selected
+        </button>
+        {job && <span className="text-sm text-slate">Research job: {job.status}, {job.done}/{job.total} done{job.failed ? `, ${job.failed} failed` : ''}</span>}
+      </div>
+
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead className="bg-mist text-left text-slate">
-            <tr><th className="p-3">Company</th><th>Location</th><th>Industry</th><th>FitScore</th><th>Tier</th><th>Completeness</th></tr>
+            <tr><th className="p-3"></th><th>Company</th><th>Location</th><th>Industry</th><th>FitScore</th><th>Tier</th><th>Completeness</th></tr>
           </thead>
           <tbody>
-            {sorted.length === 0 && <tr><td colSpan="6" className="p-4 text-slate">No leads yet. Add one above.</td></tr>}
+            {sorted.length === 0 && <tr><td colSpan="7" className="p-4 text-slate">No leads yet. Add one above.</td></tr>}
             {sorted.map((l) => {
               const s = scores[l.id]
               return (
-                <tr key={l.id} className="cursor-pointer border-t border-slate/10 hover:bg-mist/50" onClick={() => setDetail(s ? { lead: l, score: s } : null)}>
-                  <td className="p-3 font-medium">{l.name}<div className="text-xs text-slate">{l.domain}</div></td>
+                <tr key={l.id} className="cursor-pointer border-t border-slate/10 hover:bg-mist/50" onClick={() => s && openDetail(l, s)}>
+                  <td className="p-3" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected.includes(l.id)} onChange={() => toggle(l.id)} /></td>
+                  <td className="py-3 font-medium">{l.name}<div className="text-xs text-slate">{l.domain} · {l.status}</div></td>
                   <td>{[l.city, l.country].filter(Boolean).join(', ')}</td>
                   <td>{l.industry}</td>
                   <td className="font-semibold">{s ? s.fit_score.toFixed(0) : '…'}</td>
@@ -99,6 +132,20 @@ export default function Leads() {
               </li>
             ))}
           </ul>
+          <h3 className="mt-4 font-semibold">Researched facts</h3>
+          {facts.length === 0 ? <p className="text-sm text-slate">No facts yet. Select the lead and click Research.</p> : (
+            <table className="mt-2 w-full text-sm">
+              <tbody>
+                {facts.map((f) => (
+                  <tr key={f.id} className="border-t border-slate/10 align-top">
+                    <td className="py-1 pr-3 text-slate">{f.field.replace('_', ' ')}</td>
+                    <td className="pr-3">{f.value}{f.origin === 'user' && <span className="ml-1 text-xs text-amber-700">(user-entered)</span>}</td>
+                    <td>{f.source_url.startsWith('http') ? <a className="text-xs underline" href={f.source_url} target="_blank" rel="noreferrer">source</a> : <span className="text-xs text-slate">{f.source_url}</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
     </div>

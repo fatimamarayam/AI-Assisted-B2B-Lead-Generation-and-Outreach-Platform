@@ -7,6 +7,7 @@ from app.core.errors import AppError, app_error_handler
 from app.modules.auth.router import router as auth_router
 from app.modules.icp.router import router as icp_router
 from app.modules.leads.router import router as leads_router
+from app.modules.research.router import router as research_router
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0")
@@ -14,7 +15,7 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_cr
                    allow_methods=["*"], allow_headers=["*"])
 app.add_exception_handler(AppError, app_error_handler)
 
-for r in (auth_router, icp_router, leads_router):
+for r in (auth_router, icp_router, leads_router, research_router):
     app.include_router(r, prefix="/api/v1")
 
 

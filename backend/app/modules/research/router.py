@@ -1,0 +1,94 @@
+from datetime import datetime
+
+from fastapi import APIRouter, BackgroundTasks, Depends
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.agents.research.graph import ResearchTools, default_tools
+from app.core.db import get_db
+from app.core.deps import CurrentUser, current_user
+from app.core.errors import not_found
+from app.modules.leads.models import Company
+from app.modules.research.models import Fact, Job
+from app.modules.research.service import apply_facts_to_company, run_research_job
+
+router = APIRouter(tags=["M05 Company Research"])
+
+
+def get_tools() -> ResearchTools:  # overridden in tests
+    return default_tools()
+
+
+class ResearchIn(BaseModel):
+    lead_ids: list[str] = Field(min_length=1, max_length=100)
+
+
+class JobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    type: str
+    status: str
+    total: int
+    done: int
+    failed: int
+    items: dict
+
+
+class FactIn(BaseModel):
+    field: str = Field(min_length=1, max_length=60)
+    value: str = Field(min_length=1)
+    source_url: str = Field(min_length=1, description="Where you found it (a link, or 'phone call' etc.)")
+
+
+class FactOut(FactIn):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    quote: str
+    event_type: str | None
+    origin: str
+    retrieved_at: datetime
+
+
+@router.post("/research", response_model=JobOut, status_code=202)
+def start_research(data: ResearchIn, background: BackgroundTasks, db: Session = Depends(get_db),
+                   user: CurrentUser = Depends(current_user), tools: ResearchTools = Depends(get_tools)):
+    job = Job(workspace_id=user.workspace_id, type="research", total=len(data.lead_ids),
+              items={i: "Queued" for i in data.lead_ids})
+    db.add(job)
+    db.commit()
+    background.add_task(run_research_job, job.id, user.workspace_id, data.lead_ids, tools)
+    return job
+
+
+@router.get("/jobs/{job_id}", response_model=JobOut)
+def get_job(job_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    job = db.scalar(select(Job).where(Job.id == job_id, Job.workspace_id == user.workspace_id))
+    if not job:
+        raise not_found("job")
+    return job
+
+
+def _lead(db: Session, user: CurrentUser, lead_id: str) -> Company:
+    c = db.scalar(select(Company).where(Company.id == lead_id, Company.workspace_id == user.workspace_id))
+    if not c:
+        raise not_found("lead")
+    return c
+
+
+@router.get("/leads/{lead_id}/facts", response_model=list[FactOut])
+def list_facts(lead_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    _lead(db, user, lead_id)
+    return list(db.scalars(select(Fact).where(Fact.company_id == lead_id).order_by(Fact.field)))
+
+
+@router.post("/leads/{lead_id}/facts", response_model=FactOut, status_code=201)
+def add_fact(lead_id: str, data: FactIn, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    """Manual fact, marked user-entered; it overrides agent facts (FR-M05-07)."""
+    company = _lead(db, user, lead_id)
+    fact = Fact(workspace_id=user.workspace_id, company_id=lead_id, origin="user", quote="", **data.model_dump())
+    db.add(fact)
+    db.flush()
+    apply_facts_to_company(company, list(db.scalars(select(Fact).where(Fact.company_id == lead_id))))
+    db.commit()
+    return fact

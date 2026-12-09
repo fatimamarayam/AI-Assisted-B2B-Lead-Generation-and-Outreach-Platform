@@ -19,3 +19,12 @@ export async function api(path, { method = 'GET', body } = {}) {
   }
   return data
 }
+
+export async function upload(path, file) {
+  const form = new FormData()
+  form.append('file', file)
+  const res = await fetch(BASE + path, { method: 'POST', headers: { Authorization: `Bearer ${getToken()}` }, body: form })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data?.error?.message || 'Upload failed.')
+  return data
+}

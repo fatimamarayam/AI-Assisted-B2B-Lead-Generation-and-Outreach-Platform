@@ -1,17 +1,20 @@
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.db import get_db
+from app.core.db import get_db, new_id
 from app.core.deps import CurrentUser, current_user
 from app.core.errors import AppError, not_found
 from app.core.repository import TenantRepository
 from app.modules.icp.models import Icp
 from app.modules.leads.domain import normalise_domain
-from app.modules.leads.models import Company
-from app.modules.leads.schemas import LeadIn, LeadOut, ScoreOut
+from app.modules.leads import importer
+from app.modules.leads.models import Company, ImportSession
+from app.modules.leads.schemas import (
+    ImportCommitIn, ImportPreviewOut, ImportResultOut, LeadIn, LeadOut, PossibleDuplicate, ScoreOut,
+)
 from app.modules.scoring.engine import Attribute, Exclusion, score_lead
 
 router = APIRouter(tags=["M04 Leads / M06 Scoring"])
@@ -73,3 +76,69 @@ def get_score(lead_id: str, icp_id: str, db: Session = Depends(get_db),
     lead.completeness = result.completeness
     db.commit()
     return ScoreOut(lead_id=lead.id, icp_id=icp.id, icp_version=icp.version, **asdict(result))
+
+
+# ---------- Import (FR-M04-01..04) ----------
+
+@router.post("/leads/import", response_model=ImportPreviewOut, status_code=201)
+async def upload_import(file: UploadFile = File(...), db: Session = Depends(get_db),
+                        user: CurrentUser = Depends(current_user)):
+    content = await file.read()
+    columns, rows = importer.parse_file(file.filename or "", content)
+    sess = ImportSession(workspace_id=user.workspace_id, filename=file.filename, columns=columns, rows=rows)
+    db.add(sess)
+    db.commit()
+    return ImportPreviewOut(import_id=sess.id, filename=sess.filename, total_rows=len(rows), columns=columns,
+                            suggested_mapping=importer.guess_mapping(columns), preview=rows[:10])
+
+
+@router.post("/leads/import/{import_id}/commit", response_model=ImportResultOut)
+def commit_import(import_id: str, data: ImportCommitIn, db: Session = Depends(get_db),
+                  user: CurrentUser = Depends(current_user)):
+    sess = db.scalar(select(ImportSession).where(ImportSession.id == import_id,
+                                                 ImportSession.workspace_id == user.workspace_id))
+    if not sess:
+        raise not_found("import")
+    if sess.status == "Committed":
+        raise AppError(409, "ALREADY_IMPORTED", "This file has already been imported.")
+    if "name" not in data.mapping.values():
+        raise AppError(422, "NAME_NOT_MAPPED", "Map one column to Company name.", "Company name is required.")
+
+    repo = CompanyRepo(db, user.workspace_id)
+    existing = list(db.scalars(repo._q()))
+    by_domain = {c.domain: c for c in existing if c.domain}
+    created = merged = skipped = 0
+    dups: list[PossibleDuplicate] = []
+
+    for row in sess.rows:
+        fields = importer.map_row(row, data.mapping)
+        name = fields.pop("name", None)
+        if not name:
+            skipped += 1
+            continue
+        domain = normalise_domain(fields.pop("website", None))
+        if domain and domain in by_domain:  # exact domain: merge, keep existing non-empty values
+            c = by_domain[domain]
+            for k, v in fields.items():
+                if v not in (None, "") and getattr(c, k) in (None, ""):
+                    setattr(c, k, v)
+            merged += 1
+            continue
+        if not domain:  # no domain: fuzzy name check, flag for review (SDD 4.4 step 3)
+            best = max(existing, key=lambda c: importer.similar(name, c.name), default=None)
+            if best is not None:
+                score = importer.similar(name, best.name)
+                if score >= 90:
+                    dups.append(PossibleDuplicate(row_name=name, existing_id=best.id,
+                                                  existing_name=best.name, similarity=score))
+        c = Company(id=new_id(), workspace_id=user.workspace_id, name=name, domain=domain, origin="Imported", **fields)
+        db.add(c)
+        existing.append(c)
+        if domain:
+            by_domain[domain] = c
+        created += 1
+
+    sess.status = "Committed"
+    sess.rows = []  # free the stored rows once imported
+    db.commit()
+    return ImportResultOut(created=created, merged=merged, skipped=skipped, possible_duplicates=dups)

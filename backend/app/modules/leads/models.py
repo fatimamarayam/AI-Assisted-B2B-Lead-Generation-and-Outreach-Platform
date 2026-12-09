@@ -22,3 +22,14 @@ class Company(Base, TenantMixin):
     origin: Mapped[str] = mapped_column(String(20), default="Manual")  # Imported | Discovered | Manual
     status: Mapped[str] = mapped_column(String(20), default="New")
     completeness: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class ImportSession(Base, TenantMixin):
+    """Holds an uploaded file's rows between preview and commit (FR-M04-01)."""
+
+    __tablename__ = "import_session"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    filename: Mapped[str] = mapped_column(String(255))
+    columns: Mapped[list] = mapped_column(JSON, default=list)
+    rows: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(20), default="Preview")  # Preview | Committed

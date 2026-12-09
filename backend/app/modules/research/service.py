@@ -1,0 +1,96 @@
+"""ResearchService: runs the research agent for many leads and saves cited facts (M05)."""
+import time
+
+from sqlalchemy import delete, select
+
+from app.agents.research.graph import PROMPT_VERSION, ResearchTools, run_research
+from app.core.db import SessionLocal
+from app.modules.leads.importer import to_int
+from app.modules.leads.models import Company
+from app.modules.research.models import AgentRun, Fact, Job
+
+MAX_RETRIES = 2  # FR-M05-06
+
+# Profile facts that also fill the company's own columns (first fact wins; user facts win over agent).
+COLUMN_FIELDS = {"industry": "industry", "country": "country", "city": "city", "ownership": "ownership",
+                 "description": "description"}
+
+
+def apply_facts_to_company(c: Company, facts: list[Fact]) -> None:
+    user_first = sorted(facts, key=lambda f: 0 if f.origin == "user" else 1)
+    seen: set[str] = set()
+    signals: list[str] = list(c.tech_signals or [])
+    for f in user_first:
+        # user facts always win; agent facts only fill columns that are still empty
+        col = COLUMN_FIELDS.get(f.field) or (f.field if f.field in ("employees", "revenue_usd") else None)
+        if col and col not in seen:
+            value = to_int(f.value) if col in ("employees", "revenue_usd") else f.value
+            if col != "description" and isinstance(value, str):
+                value = value[:200]
+            if value not in (None, "") and (f.origin == "user" or getattr(c, col) in (None, "")):
+                setattr(c, col, value)
+                seen.add(col)
+        elif f.field == "tech_signal" and f.value not in signals:
+            signals.append(f.value)
+    c.tech_signals = signals
+
+
+def research_one(db, workspace_id: str, company: Company, tools: ResearchTools) -> None:
+    started = time.monotonic()
+    company.status = "Researching"
+    db.commit()
+    result = run_research(company.name, company.domain, tools)
+    # Replace earlier agent facts; keep user-entered facts (FR-M05-07)
+    db.execute(delete(Fact).where(Fact.company_id == company.id, Fact.origin == "agent"))
+    for f in result.get("facts", []):
+        db.add(Fact(workspace_id=workspace_id, company_id=company.id, field=f["field"], value=f["value"],
+                    source_url=f["source_url"], quote=f["quote"], event_type=f.get("event_type"), origin="agent"))
+    if not company.domain and result.get("domain"):
+        company.domain = result["domain"]
+    db.flush()
+    facts = list(db.scalars(select(Fact).where(Fact.company_id == company.id)))
+    apply_facts_to_company(company, facts)
+    company.status = "Researched"
+    db.add(AgentRun(workspace_id=workspace_id, type="research", company_id=company.id,
+                    prompt_version=PROMPT_VERSION, log=result.get("log", []),
+                    urls=sorted({d["url"] for d in result.get("docs", [])}),
+                    facts_kept=len(result.get("facts", [])), facts_dropped=result.get("dropped", 0),
+                    duration_s=round(time.monotonic() - started, 2)))
+    db.commit()
+
+
+def run_research_job(job_id: str, workspace_id: str, lead_ids: list[str], tools: ResearchTools) -> None:
+    db = SessionLocal()
+    try:
+        job = db.get(Job, job_id)
+        job.status = "Running"
+        db.commit()
+        for lead_id in lead_ids:
+            company = db.scalar(select(Company).where(Company.id == lead_id, Company.workspace_id == workspace_id))
+            if not company:
+                job.items = {**job.items, lead_id: "Not found"}
+                job.failed += 1
+                db.commit()
+                continue
+            error = None
+            for _attempt in range(MAX_RETRIES + 1):
+                try:
+                    research_one(db, workspace_id, company, tools)
+                    error = None
+                    break
+                except Exception as e:  # one failing lead never stops the job (NFR-REL-01)
+                    db.rollback()
+                    error = str(e)[:300]
+            if error:
+                company.status = "New"
+                job.failed += 1
+                job.items = {**job.items, lead_id: f"Failed: {error}"}
+                db.add(AgentRun(workspace_id=workspace_id, type="research", company_id=lead_id, error=error))
+            else:
+                job.done += 1
+                job.items = {**job.items, lead_id: "Done"}
+            db.commit()
+        job.status = "Done" if job.failed < job.total else "Failed"
+        db.commit()
+    finally:
+        db.close()

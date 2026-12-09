@@ -50,3 +50,30 @@ class ScoreOut(BaseModel):
     completeness: float
     needs_research: bool
     reasons: list[ReasonOut]
+
+
+class ImportPreviewOut(BaseModel):
+    import_id: str
+    filename: str
+    total_rows: int
+    columns: list[str]
+    suggested_mapping: dict[str, str | None]
+    preview: list[dict]
+
+
+class ImportCommitIn(BaseModel):
+    mapping: dict[str, str | None]  # file column -> platform field (or null to ignore)
+
+
+class PossibleDuplicate(BaseModel):
+    row_name: str
+    existing_id: str
+    existing_name: str
+    similarity: float
+
+
+class ImportResultOut(BaseModel):
+    created: int
+    merged: int
+    skipped: int
+    possible_duplicates: list[PossibleDuplicate]

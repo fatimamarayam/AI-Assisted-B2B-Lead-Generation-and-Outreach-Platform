@@ -4,18 +4,20 @@ AI-assisted B2B lead generation and outreach platform (Namal University BSCS FYP
 
 Documents: SRS (FYP-SRS-01) and SDD (FYP-SDD-01).
 
-## Status: Sprint 1 skeleton
+## Status: Sprint 1 and 2 done
 
 | Area | Done |
 |---|---|
 | M01 Auth and Workspace | Register (creates workspace + admin), login with JWT, 5-try lockout, `/me`, tenant isolation |
 | M03 ICP Management | ICP CRUD, weights 0-10, exclusions, versioning, templates (ICP-01 UAE healthcare, ICP-02 SaaS) |
-| M04 Leads (basic) | Add a single lead, domain normalisation, duplicate check, list and detail |
+| M04 Leads | Add a single lead; CSV/XLSX import (1,000 rows) with preview, column mapping, merge by domain, fuzzy duplicate flags |
+| M05 Research agent | LangGraph workflow: find website, read site pages, web + news search, LLM extraction, quote verification; every fact saved with its source; background jobs with retries; manual facts override; agent run log |
+| L2 gateway | robots.txt check, 1 request/s per domain, LinkedIn blocked, DuckDuckGo search, Ollama model router |
 | M06 Scoring | Deterministic FitScore engine, tiers, completeness, "Needs research", top reasons |
 | Frontend | Login/sign-up, sidebar layout, Dashboard, ICPs, Leads with scores and reasons |
-| Tests | 20 pytest tests (scoring engine + API + tenant isolation) |
+| Tests | 32 pytest tests (scoring, API, tenancy, import, research agent with fake tools) |
 
-Next sprints: CSV import (M04), research agent with LangGraph/Deep Agents (M05), outreach with human approval (M07), campaigns and sending (M08), replies (M09), dashboard (M10).
+Next sprints: outreach with human approval (M07), campaigns and sending (M08), replies (M09), dashboard (M10).
 
 ## Run with Docker (lab PC)
 
@@ -58,3 +60,9 @@ backend/tests/           pytest tests
 frontend/src/            React pages and components
 docker-compose.yml       db (Postgres + pgvector), api, web
 ```
+
+## Research agent needs Ollama
+
+Install Ollama on the PC, then run `ollama pull qwen2.5:7b` (or `qwen2.5:3b` on the laptop).
+Set `MODEL_EXTRACT=qwen2.5:3b` in `.env` to use the smaller model. Without Ollama, research jobs
+finish with status Failed and the error "LLM not reachable"; everything else still works.
