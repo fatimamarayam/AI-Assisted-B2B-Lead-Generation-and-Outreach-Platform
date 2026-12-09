@@ -33,6 +33,19 @@ export default function Leads() {
     } catch (err) { setError(err.message) }
   }
 
+  async function draftEmails() {
+    setError('')
+    try {
+      let j = await api('/drafts', { method: 'POST', body: { lead_ids: selected } })
+      setJob({ ...j, label: 'Drafting' })
+      while (j.status === 'Queued' || j.status === 'Running') {
+        await new Promise((r) => setTimeout(r, 2000))
+        j = await api(`/jobs/${j.id}`); setJob({ ...j, label: 'Drafting' })
+      }
+      setSelected([])
+    } catch (err) { setError(err.message) }
+  }
+
   async function openDetail(l, s) {
     setDetail({ lead: l, score: s })
     setFacts(await api(`/leads/${l.id}/facts`).catch(() => []))
@@ -90,7 +103,10 @@ export default function Leads() {
         <button className="btn" disabled={!selected.length || (job && ['Queued', 'Running'].includes(job.status))} onClick={research}>
           Research {selected.length || ''} selected
         </button>
-        {job && <span className="text-sm text-slate">Research job: {job.status}, {job.done}/{job.total} done{job.failed ? `, ${job.failed} failed` : ''}</span>}
+        <button className="btn-ghost" disabled={!selected.length || (job && ['Queued', 'Running'].includes(job.status))} onClick={draftEmails}>
+          Draft email for {selected.length || ''} selected
+        </button>
+        {job && <span className="text-sm text-slate">{job.label || 'Research'} job: {job.status}, {job.done}/{job.total} done{job.failed ? `, ${job.failed} failed` : ''}{job.label && job.status === 'Done' ? ' · open the Review queue' : ''}</span>}
       </div>
 
       <div className="card overflow-x-auto p-0">

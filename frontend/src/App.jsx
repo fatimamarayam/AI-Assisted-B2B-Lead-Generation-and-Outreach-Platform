@@ -6,6 +6,8 @@ import Dashboard from './pages/Dashboard'
 import Icps from './pages/Icps'
 import Leads from './pages/Leads'
 import Placeholder from './pages/Placeholder'
+import Review from './pages/Review'
+import Settings from './pages/Settings'
 
 function Private({ children }) {
   return getToken() ? children : <Navigate to="/login" replace />
@@ -21,9 +23,9 @@ export default function App() {
         <Route path="/icps" element={<Icps />} />
         <Route path="/leads" element={<Leads />} />
         <Route path="/campaigns" element={<Placeholder title="Campaigns" sprint="Sprint 6" />} />
-        <Route path="/review" element={<Placeholder title="Review queue" sprint="Sprint 5" />} />
+        <Route path="/review" element={<Review />} />
         <Route path="/inbox" element={<Placeholder title="Inbox" sprint="Sprint 7" />} />
-        <Route path="/settings" element={<Placeholder title="Settings" sprint="Sprint 2" />} />
+        <Route path="/settings" element={<Settings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -4,7 +4,7 @@ AI-assisted B2B lead generation and outreach platform (Namal University BSCS FYP
 
 Documents: SRS (FYP-SRS-01) and SDD (FYP-SDD-01).
 
-## Status: Sprint 1 and 2 done
+## Status: Sprints 1 to 3 done
 
 | Area | Done |
 |---|---|
@@ -12,12 +12,14 @@ Documents: SRS (FYP-SRS-01) and SDD (FYP-SDD-01).
 | M03 ICP Management | ICP CRUD, weights 0-10, exclusions, versioning, templates (ICP-01 UAE healthcare, ICP-02 SaaS) |
 | M04 Leads | Add a single lead; CSV/XLSX import (1,000 rows) with preview, column mapping, merge by domain, fuzzy duplicate flags |
 | M05 Research agent | LangGraph workflow: find website, read site pages, web + news search, LLM extraction, quote verification; every fact saved with its source; background jobs with retries; manual facts override; agent run log |
+| M02 Business Profile | Services, value proposition, proof points, tone, sender (Settings screen) |
+| M07 Outreach | LangGraph: needs analysis, email writer, rule-based fact check (every number must come from a fact), human-review interrupt; Approve / Edit / Regenerate / Reject; full version history; Review queue screen |
 | L2 gateway | robots.txt check, 1 request/s per domain, LinkedIn blocked, DuckDuckGo search, Ollama model router |
 | M06 Scoring | Deterministic FitScore engine, tiers, completeness, "Needs research", top reasons |
 | Frontend | Login/sign-up, sidebar layout, Dashboard, ICPs, Leads with scores and reasons |
-| Tests | 32 pytest tests (scoring, API, tenancy, import, research agent with fake tools) |
+| Tests | 37 pytest tests (scoring, API, tenancy, import, research agent, outreach approval flow, with fake LLM tools) |
 
-Next sprints: outreach with human approval (M07), campaigns and sending (M08), replies (M09), dashboard (M10).
+Next sprints: campaigns and sending (M08), replies (M09), dashboard (M10).
 
 ## Run with Docker (lab PC)
 
