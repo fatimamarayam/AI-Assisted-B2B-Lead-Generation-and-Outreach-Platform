@@ -12,7 +12,14 @@ def _numbers(text: str) -> set[str]:
     return {n.replace(",", "").rstrip("%") for n in _NUM.findall(text)}
 
 
+# Numbers in the meeting request ("a 15-minute call", "30 mins", "1 hour", "2 days") are about the sender's
+# request, not claims about the prospect, so they are not checked (D-26, found in run #8).
+_MEETING_NUMBER = re.compile(r"\b\d{1,3}\s*-?\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)\b", re.I)
+
+
 def check_claims(subject: str, body: str, fact_texts: list[str], seller_texts: list[str]) -> list[str]:
+    body = _MEETING_NUMBER.sub(" ", body)
+    subject = _MEETING_NUMBER.sub(" ", subject)
     known = set()
     for t in fact_texts + seller_texts:
         known |= _numbers(t)

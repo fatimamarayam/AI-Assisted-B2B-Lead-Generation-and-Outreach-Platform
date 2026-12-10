@@ -187,3 +187,32 @@ def test_d23_old_trigger_event_dropped():
     assert too_old("Opening of the first Catheterization Laboratory in 2009")
     assert not too_old(f"New oncology wing opened in {date.today().year}")
     assert not too_old("Plans a new wing")  # no year: keep it
+
+
+# --- Sprint 4.9: fixes from real test run #8 ---------------------------------------------------------
+
+def test_d26_meeting_length_is_not_a_claim():
+    from app.agents.outreach.checker import check_claims
+    body = "Dear team, ... Would you be open to a 15-minute call next week? Or 30 mins on Monday?"
+    assert check_claims("Idea for RAK Hospital", body, [], []) == []
+    assert check_claims("x", "You have 500 beds.", [], [])  # other numbers are still checked
+
+
+def test_d25_agent_filled_columns_are_remembered_and_replaced():
+    from types import SimpleNamespace as F
+    from app.modules.leads.models import Company
+    from app.modules.research.service import apply_facts_to_company, clear_agent_values
+    # legacy lead (researched before 4.9): employees 1408 came from the old buggy reader
+    c = Company(name="RAK Hospital", employees=1408, city="Dubai", tech_signals=[], agent_fields=None)
+    clear_agent_values(c, [F(field="employees", value="791 (as of June 2026)", origin="agent")])
+    assert c.employees is None and c.city == "Dubai"
+    apply_facts_to_company(c, [F(field="employees", value="791 (as of June 2026)", origin="agent")])
+    assert c.employees == 791 and c.agent_fields == ["employees"]
+    # next run replaces it; a user fact wins and is never cleared afterwards
+    clear_agent_values(c, [])
+    assert c.employees is None
+    apply_facts_to_company(c, [F(field="employees", value="800", origin="user"),
+                               F(field="employees", value="791", origin="agent")])
+    assert c.employees == 800 and "employees" not in c.agent_fields
+    clear_agent_values(c, [])
+    assert c.employees == 800

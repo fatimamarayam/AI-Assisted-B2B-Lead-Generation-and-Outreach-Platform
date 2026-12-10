@@ -22,6 +22,9 @@ class Company(Base, TenantMixin):
     origin: Mapped[str] = mapped_column(String(20), default="Manual")  # Imported | Discovered | Manual
     status: Mapped[str] = mapped_column(String(20), default="New")
     completeness: Mapped[float] = mapped_column(Float, default=0.0)
+    # Columns the research agent filled (so a new run may replace them; user values are never touched).
+    # None = researched before Sprint 4.9, when this was not recorded (D-25).
+    agent_fields: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
 
 
 class ImportSession(Base, TenantMixin):

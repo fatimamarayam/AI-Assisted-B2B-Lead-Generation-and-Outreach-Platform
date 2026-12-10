@@ -20,9 +20,10 @@ def apply_facts_to_company(c: Company, facts: list[Fact]) -> None:
     user_first = sorted(facts, key=lambda f: 0 if f.origin == "user" else 1)
     seen: set[str] = set()
     signals: list[str] = list(c.tech_signals or [])
+    filled: list[str] = list(c.agent_fields or [])
     for f in user_first:
         # user facts always win; agent facts only fill columns that are still empty
-        col = COLUMN_FIELDS.get(f.field) or (f.field if f.field in ("employees", "revenue_usd") else None)
+        col = _col(f.field)
         if col and col not in seen:
             value = to_int(f.value) if col in ("employees", "revenue_usd") else f.value
             if col != "description" and isinstance(value, str):
@@ -30,9 +31,14 @@ def apply_facts_to_company(c: Company, facts: list[Fact]) -> None:
             if value not in (None, "") and (f.origin == "user" or getattr(c, col) in (None, "")):
                 setattr(c, col, value)
                 seen.add(col)
+                if f.origin == "agent" and col not in filled:
+                    filled.append(col)
+                elif f.origin == "user" and col in filled:
+                    filled.remove(col)
         elif f.field == "tech_signal" and f.value not in signals:
             signals.append(f.value)
     c.tech_signals = signals
+    c.agent_fields = filled
 
 
 def _col(field: str) -> str | None:
@@ -40,17 +46,17 @@ def _col(field: str) -> str | None:
 
 
 def clear_agent_values(c: Company, old_agent_facts: list[Fact]) -> None:
-    """Empty the columns that an earlier agent run filled, so the new run's facts replace them (D-19).
-    A value the user typed (one that no earlier agent fact produced) is never touched."""
-    for f in old_agent_facts:
-        col = _col(f.field)
-        if not col:
-            continue
-        value = to_int(f.value) if col in ("employees", "revenue_usd") else f.value
-        if isinstance(value, str) and col != "description":
-            value = value[:200]
-        if value not in (None, "") and getattr(c, col) == value:
-            setattr(c, col, None)
+    """Empty the columns that an earlier agent run filled, so the new run's facts replace them (D-19, D-25).
+    The lead remembers those columns in agent_fields. For a lead researched before Sprint 4.9 (agent_fields
+    is None) every column that an earlier agent fact covered is treated as agent-filled. A value the user
+    typed later is never touched, because a user fact removes the column from agent_fields."""
+    if c.agent_fields is None:
+        cols = {_col(f.field) for f in old_agent_facts} - {None}
+    else:
+        cols = set(c.agent_fields)
+    for col in cols:
+        setattr(c, col, "" if col == "description" else None)
+    c.agent_fields = []
 
 
 def research_one(db, workspace_id: str, company: Company, tools: ResearchTools) -> None:
