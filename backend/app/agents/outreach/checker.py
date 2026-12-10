@@ -89,6 +89,26 @@ def check_sender_claims(body: str, fact_texts: list[str], seller_texts: list[str
 
 # --- Dangling opener (found in real test ST-01 run #5) -------------------------------------------------
 # "As a leading tertiary care facility in Ras Al Khaimah, I understand..." makes the sender the hospital.
+# Track-record claims need proof points in the business profile (lab PC run, Dec 10: "we have successfully
+# helped other hospitals in the region" with no proof points at all).
+_TRACK_RECORD = re.compile(
+    r"\b(we|our team|our company|our solutions?)\b[^.!?\n]{0,40}\b(have|has|'ve)\s+(successfully\s+)?"
+    r"(helped|worked with|partnered with|supported|served|delivered|assisted|enabled|implemented)\b"
+    r"|\b(our|existing|many|several|other)\s+(clients|customers|partners)\b"
+    r"|\b(proven track record|track record|case stud(y|ies)|trusted by)\b", re.I)
+
+
+def check_proof_claims(body: str, proof_points: list[dict]) -> list[str]:
+    """Without proof points in the profile the email may not claim past clients or results."""
+    if any((p.get("title") or p.get("result")) if isinstance(p, dict) else str(p).strip() for p in proof_points or []):
+        return []
+    m = _TRACK_RECORD.search(body)
+    if not m:
+        return []
+    return [f"Claim about past clients or results not in the business profile: \"{m.group(0).strip()}\" "
+            "(add a proof point to the profile or remove the claim)"]
+
+
 _DANGLING = re.compile(r"(?:^|[.!?]\s+|\n)\s*As (?:a|an|the|one of the) [^,.!?\n]{3,120},\s*(I|we)\b", re.I)
 _GENERIC_SUBJECT = re.compile(r"^(enhance|improve|boost|transform|elevate|streamline|optimi[sz]e|revolutioni[sz]e)\b"
                               r"[\w\s]*\b(operations|business|healthcare|services|solutions|efficiency)\b", re.I)

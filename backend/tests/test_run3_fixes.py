@@ -345,3 +345,22 @@ def test_l3_generic_email_is_retried_with_a_specific_fact():
     assert out["needs"][0]["evidence_fact_id"] == "f2"               # specific evidence first, not the city
     assert any("cardiac" in i for i in seen)                          # retry asked for the specific fact
     assert "f2" in out["facts_used"]
+
+
+# --- Sprint 4.14: fixes from lab PC run on 4.13 -----------------------------------------------------------
+
+def test_l4_made_up_track_record_is_flagged_without_proof_points():
+    from app.agents.outreach.checker import check_proof_claims
+    bad = "We have successfully helped other hospitals in the region to connect their systems."
+    assert check_proof_claims(bad, [])
+    assert check_proof_claims("Our clients see faster billing.", [])
+    assert check_proof_claims(bad, [{"title": "Patient portal for City Clinic", "result": "30% fewer calls"}]) == []
+    assert check_proof_claims("NexaSoft builds patient portals. Would you be open to a call?", []) == []
+
+
+def test_l5_fact_label_is_not_a_need():
+    from app.agents.outreach.graph import real_need
+    assert not real_need("F3")
+    assert not real_need("[F3]")
+    assert not real_need("Fact 2")
+    assert real_need("Connect patient data across the group's hospitals")

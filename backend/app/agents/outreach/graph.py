@@ -16,7 +16,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from app.agents.outreach.checker import (MIN_BODY_WORDS, check_claims, check_length, check_sender_claims, check_style,
+from app.agents.outreach.checker import (MIN_BODY_WORDS, check_claims, check_length, check_proof_claims,
+                                         check_sender_claims, check_style,
                                          ensure_greeting_and_signature)
 
 WRITE_RETRIES = 2
@@ -69,7 +70,14 @@ def _seller_texts(seller: dict) -> list[str]:
 # do not make an email personal (lab PC test, Dec 10: the only "evidence" for a need was the city).
 HOOK_ORDER = ["trigger_event", "need_signal", "tech_signal", "key_services", "description", "locations_count",
               "employees", "sub_industry", "ownership", "founded_year", "industry"]
-WEAK_EVIDENCE = {"city", "country", "generic_contact", "decision_maker", "revenue_usd"}
+WEAK_EVIDENCE = {"city", "country", "generic_contact", "decision_maker", "revenue_usd", "industry", "sub_industry"}
+_FACT_LABEL = re.compile(r"^\W*(fact\s*)?F?\d+\W*$", re.I)
+
+
+def real_need(text: str) -> bool:
+    """A need is a sentence, not a fact label such as "F3" (lab PC run, Dec 10)."""
+    t = (text or "").strip()
+    return not _FACT_LABEL.match(t) and len(re.findall(r"[A-Za-z]{2,}", t)) >= 2
 
 
 def best_hook(facts: list[dict], needs: list[dict]) -> dict | None:
@@ -108,7 +116,8 @@ def build_graph(tools: OutreachTools, checkpointer=None):
         fact_ids = {f["id"] for f in s["lead"].get("facts", [])}
         kept: list[dict] = []
         for _ in range(1 + NEEDS_RETRIES):  # small models sometimes return no need or a wrong id (run #5)
-            kept = [n.model_dump() for n in tools.analyse(s["lead"], s["seller"]) if n.evidence_fact_id in fact_ids]
+            kept = [n.model_dump() for n in tools.analyse(s["lead"], s["seller"])
+                    if n.evidence_fact_id in fact_ids and real_need(n.need)]
             if kept or not fact_ids:
                 break
         field_of = {f["id"]: f["field"] for f in s["lead"].get("facts", [])}
@@ -124,6 +133,7 @@ def build_graph(tools: OutreachTools, checkpointer=None):
                        "one sentence on a researched fact, how the seller's service helps, and a call to action.")
             else:
                 style = check_style(d.subject, d.body, s["lead"].get("name", ""))  # D-18
+                style += check_proof_claims(d.body, s["seller"].get("proof_points", []))
                 hook = best_hook(s["lead"].get("facts", []), s.get("needs", []))
                 if hook and not uses_specific_fact(s["lead"].get("facts", []), d.subject + " " + d.body):
                     style.append(f"The email is generic. Mention this researched fact in one sentence: "
@@ -147,6 +157,7 @@ def build_graph(tools: OutreachTools, checkpointer=None):
         problems += check_claims(s["subject"], s["body"], facts + [s["lead"].get("name", "")], _seller_texts(s["seller"]))
         problems += check_sender_claims(s["body"], facts, _seller_texts(s["seller"]), s["seller"].get("company_name", ""))
         problems += check_style(s["subject"], s["body"], s["lead"].get("name", ""), subject_too=False)
+        problems += check_proof_claims(s["body"], s["seller"].get("proof_points", []))
         return {"unsupported": problems, "status": "NeedsFix" if problems else "ReadyForReview", "decision": None}
 
     def human_review(s: DraftState) -> DraftState:

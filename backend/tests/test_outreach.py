@@ -30,7 +30,7 @@ class FakeLLM:
         self.calls += 1
         f = next(x for x in lead["facts"] if x["field"] == "trigger_event")
         if self.calls == 1:  # first draft invents a number -> must be flagged
-            return Draft(subject="Your 900-bed expansion", body="Congratulations on 900 new beds." + FILLER, facts_used=[f["id"]])
+            return Draft(subject="Your 900-bed expansion", body="Congratulations on 900 new beds in the new wing in 2026." + FILLER, facts_used=[f["id"]])
         return Draft(subject="Your new wing", body=f"Congratulations on the 150-bed wing in 2026. We {tone} help." + FILLER,
                      facts_used=[f["id"], "not-a-real-id"])
 
