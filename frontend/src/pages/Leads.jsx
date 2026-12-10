@@ -70,6 +70,9 @@ export default function Leads() {
   const [selected, setSelected] = useState([])
   const [query, setQuery] = useState('')
   const [tier, setTier] = useState('')
+  // FR-M06-07: filter by tier, country, city, industry, status and completeness
+  const [flt, setFlt] = useState({ country: '', city: '', industry: '', status: '', minComplete: '' })
+  const [history, setHistory] = useState(null)
 
   const load = useCallback(() => api('/leads').then((l) => { setLeads(l); setLoaded(true) })
     .catch((e) => toast(e.message, 'error')), [toast])
@@ -92,7 +95,8 @@ export default function Leads() {
   }
 
   async function openDetail(l) {
-    setDetail(l); setFacts(null)
+    setDetail(l); setFacts(null); setHistory(null)
+    api(`/leads/${l.id}/messages`).then(setHistory).catch(() => setHistory([]))  // FR-M08-04
     setFacts(await api(`/leads/${l.id}/facts`).catch(() => []))
   }
   const toggle = (id) => setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
@@ -124,6 +128,9 @@ export default function Leads() {
   const visible = [...leads]
     .filter((l) => !q || [l.name, l.domain, l.city, l.country, l.industry].some((v) => v?.toLowerCase().includes(q)))
     .filter((l) => !tier || scores[l.id]?.tier === tier)
+    .filter((l) => (!flt.country || l.country === flt.country) && (!flt.city || l.city === flt.city)
+      && (!flt.industry || l.industry === flt.industry) && (!flt.status || l.status === flt.status)
+      && (!flt.minComplete || (scores[l.id]?.completeness ?? 0) * 100 >= Number(flt.minComplete)))
     .sort((a, b) => (scores[b.id]?.fit_score ?? -1) - (scores[a.id]?.fit_score ?? -1))
   const allChecked = visible.length > 0 && visible.every((l) => selected.includes(l.id))
   const score = detail && scores[detail.id]
@@ -186,6 +193,18 @@ export default function Leads() {
             <select className="input w-auto" value={tier} onChange={(e) => setTier(e.target.value)} aria-label="Filter by tier">
               <option value="">All tiers</option>{['Hot', 'Warm', 'Cold', 'Disqualified'].map((t) => <option key={t}>{t}</option>)}
             </select>
+            {[['country', 'All countries'], ['city', 'All cities'], ['industry', 'All industries'], ['status', 'All statuses']].map(([k, all]) => {
+              const opts = [...new Set(leads.map((l) => l[k]).filter(Boolean))].sort()
+              return opts.length > 0 && (
+                <select key={k} className="input w-auto max-w-44" value={flt[k]} onChange={(e) => setFlt({ ...flt, [k]: e.target.value })} aria-label={`Filter by ${k}`}>
+                  <option value="">{all}</option>{opts.map((o) => <option key={o}>{o}</option>)}
+                </select>)
+            })}
+            <select className="input w-auto" value={flt.minComplete} onChange={(e) => setFlt({ ...flt, minComplete: e.target.value })} aria-label="Filter by data completeness">
+              <option value="">Any completeness</option><option value="50">50% or more</option><option value="75">75% or more</option>
+            </select>
+            {(tier || query || Object.values(flt).some(Boolean)) && (
+              <button className="text-sm underline" onClick={() => { setTier(''); setQuery(''); setFlt({ country: '', city: '', industry: '', status: '', minComplete: '' }) }}>Clear filters</button>)}
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <span className="text-sm text-slate" aria-live="polite">{selected.length ? `${selected.length} selected` : `${visible.length} lead(s)`}</span>
               <button className="btn" disabled={!selected.length || busy} onClick={() => run('/research', 'Research')}
@@ -283,6 +302,23 @@ export default function Leads() {
                 )}
             </section>
             <ManualFact leadId={detail.id} onSaved={refreshDetail} />
+            <section>
+              <h3 className="mb-2 font-semibold">Email history</h3>
+              {history === null ? <p className="text-slate"><Spinner /> Loading…</p>
+                : history.length === 0 ? <p className="text-slate">No emails yet. Approved drafts are sent from the Review queue.</p> : (
+                  <ul className="space-y-2">
+                    {history.map((m) => (
+                      <li key={m.id} className="rounded-md border border-slate/10 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium">{m.direction === 'in' ? '↩ ' : '✉ '}{m.subject || '(no subject)'}</span><Badge value={m.status} />
+                        </div>
+                        <div className="text-xs text-slate">{m.direction === 'in' ? 'Reply' : `To ${m.to_email}`} · {new Date(m.sent_at || m.created_at).toLocaleString()}</div>
+                        {m.error && <div className="mt-1 text-xs text-red-700">{m.error}</div>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+            </section>
           </div>
         </Drawer>
       )}
