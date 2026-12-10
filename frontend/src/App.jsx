@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { getToken } from './api'
 import Layout from './components/Layout'
 import AuthPage from './pages/AuthPage'
+import { AcceptInvite, ForgotPassword, ResetPassword } from './pages/AccountPages'
 import Dashboard from './pages/Dashboard'
 import Icps from './pages/Icps'
 import Leads from './pages/Leads'
@@ -19,6 +20,9 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/register" element={<AuthPage mode="register" />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/accept-invite" element={<AcceptInvite />} />
       <Route element={<Private><Layout /></Private>}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/icps" element={<Icps />} />

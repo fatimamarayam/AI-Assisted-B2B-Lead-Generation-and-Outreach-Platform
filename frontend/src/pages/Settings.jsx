@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState } from 'react'
 import { api } from '../api'
 import SmtpSettings from '../components/SmtpSettings'
+import { ScoringSettings, TeamSettings } from '../components/TeamSettings'
 import { PageHeader, Spinner, useToast } from '../components/ui'
 
 const EMPTY = { company_name: '', website: '', industry: '', headquarters: '', services: [], value_proposition: '',
@@ -10,7 +11,9 @@ export default function Settings() {
   const toast = useToast()
   const [p, setP] = useState(EMPTY)
   const [saving, setSaving] = useState(false)
-  useEffect(() => { api('/profile').then((d) => setP({ ...EMPTY, ...d })).catch(() => {}) }, [])
+  const [me, setMe] = useState(null)
+  useEffect(() => { api('/profile').then((d) => setP({ ...EMPTY, ...d })).catch(() => {}); api('/me').then(setMe).catch(() => {}) }, [])
+  const isAdmin = me?.role === 'admin'
   const set = (k) => (e) => setP({ ...p, [k]: e.target.value })
   const lines = (k) => (e) => setP({ ...p, [k]: e.target.value.split('\n') })
   const proofText = p.proof_points.map((x) => `${x.title} | ${x.industry} | ${x.result}`).join('\n')
@@ -27,7 +30,7 @@ export default function Settings() {
 
   return (
     <div>
-    <PageHeader title="Settings" subtitle="Your business profile shapes every email. Email sending settings are below." />
+    <PageHeader title="Settings" subtitle="Your business profile shapes every email. Email sending, lead tiers and your team are below." />
     <div className="space-y-10">
     <form onSubmit={save} className="space-y-4" aria-label="Business profile">
       <h2 className="text-lg font-semibold">Business profile</h2>
@@ -54,6 +57,8 @@ export default function Settings() {
       <div className="flex items-center gap-3"><button className="btn" disabled={saving}>{saving && <Spinner />}Save profile</button></div>
     </form>
     <SmtpSettings />
+    <ScoringSettings isAdmin={isAdmin} />
+    <TeamSettings isAdmin={isAdmin} />
     </div>
     </div>
   )

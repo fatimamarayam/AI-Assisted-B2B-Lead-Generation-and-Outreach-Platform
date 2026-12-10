@@ -26,6 +26,10 @@ export default function Campaigns() {
     try { await api(`/campaigns/${c.id}/leads`, { method: 'POST', body: { lead_ids: pick } }); toast(`${pick.length} lead(s) added to ${c.name}.`); setPick([]); load() }
     catch (err) { toast(err.message, 'error') }
   }
+  async function removeLead(c, id) {  // FR-M08-01: the lead stays in Leads, it only leaves this campaign
+    try { await api(`/campaigns/${c.id}/leads/${id}`, { method: 'DELETE' }); toast(`${byId[id]?.name || 'Lead'} removed from ${c.name}.`); load() }
+    catch (err) { toast(err.message, 'error') }
+  }
   async function archive(c) {
     try {
       await api(`/campaigns/${c.id}`, { method: 'PATCH', body: { status: c.status === 'Active' ? 'Archived' : 'Active' } })
@@ -61,7 +65,11 @@ export default function Campaigns() {
                 <div className="mt-4 grid gap-6 border-t border-slate/10 pt-4 md:grid-cols-2">
                   <div><h3 className="mb-2 text-sm font-semibold">In this campaign</h3>
                     {c.lead_ids.length === 0 && <p className="text-sm text-slate">No leads yet.</p>}
-                    {c.lead_ids.map((id) => <div key={id} className="flex items-center justify-between py-0.5 text-sm">{byId[id]?.name}<Badge value={byId[id]?.status} /></div>)}</div>
+                    {c.lead_ids.map((id) => (
+                      <div key={id} className="flex items-center justify-between gap-2 py-0.5 text-sm">
+                        <span className="flex-1">{byId[id]?.name}</span><Badge value={byId[id]?.status} />
+                        <button className="text-xs text-red-700 underline" onClick={() => removeLead(c, id)} aria-label={`Remove ${byId[id]?.name} from ${c.name}`}>Remove</button>
+                      </div>))}</div>
                   <div><h3 className="mb-2 text-sm font-semibold">Add leads</h3>
                     <div className="max-h-56 space-y-1 overflow-y-auto rounded-md border border-slate/10 p-2">
                       {leads.filter((l) => !c.lead_ids.includes(l.id)).map((l) => (

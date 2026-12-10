@@ -44,6 +44,7 @@ export default function AuthPage({ mode }) {
           </div>
         </label>
         {isRegister && <p id="pw-hint" className="hint -mt-2">At least 8 characters, with a letter and a digit.</p>}
+        {!isRegister && <p className="-mt-2 text-right text-sm"><Link className="underline" to="/forgot-password">Forgot password?</Link></p>}
         {!error && !isRegister && new URLSearchParams(location.search).get('expired') && (
           <p role="status" className="rounded bg-amber-50 p-2 text-sm text-amber-800">Your session expired. Please log in again.</p>)}
         {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}

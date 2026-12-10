@@ -54,6 +54,7 @@ function ManualFact({ leadId, onSaved }) {
 export default function Leads() {
   const toast = useToast()
   const dialog = useDialog()
+
   const { startJob, busy } = useLive()
   const [leads, setLeads] = useState([])
   const [loaded, setLoaded] = useState(false)
@@ -126,6 +127,21 @@ export default function Leads() {
     .sort((a, b) => (scores[b.id]?.fit_score ?? -1) - (scores[a.id]?.fit_score ?? -1))
   const allChecked = visible.length > 0 && visible.every((l) => selected.includes(l.id))
   const score = detail && scores[detail.id]
+
+  // FR-M05-07: the user can remove a wrong fact; the lead and its score are rebuilt from the remaining facts.
+  async function refreshDetail() {
+    if (!detail) return
+    setFacts(await api(`/leads/${detail.id}/facts`).catch(() => []))
+    if (icpId) api(`/leads/${detail.id}/score?icp_id=${icpId}`).then((s) => setScores((p) => ({ ...p, [detail.id]: s }))).catch(() => {})
+    load()
+  }
+  async function deleteFact(f) {
+    const ok = await dialog.confirm({ title: 'Delete this fact?', danger: true, okText: 'Delete',
+      message: `${f.field.replaceAll('_', ' ')}: ${f.value}. The lead's score is recalculated without it.` })
+    if (!ok) return
+    try { await api(`/leads/${detail.id}/facts/${f.id}`, { method: 'DELETE' }); toast('Fact deleted.'); refreshDetail() }
+    catch (err) { toast(err.message, 'error') }
+  }
 
   return (
     <div>
@@ -252,18 +268,18 @@ export default function Leads() {
                           <span className="text-xs uppercase tracking-wide text-slate">{f.field.replaceAll('_', ' ')}</span>
                           {f.source_url?.startsWith('http') && <a className="text-xs underline" href={f.source_url} target="_blank" rel="noreferrer">source ↗</a>}
                         </div>
-                        <div className="font-medium">{f.value}{f.origin === 'user' && <span className="ml-1 text-xs text-amber-700">(entered by you)</span>}</div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-medium">{f.value}{f.origin === 'user' && <span className="ml-1 text-xs text-amber-700">(entered by you)</span>}
+                            {f.event_type === 'group_level' && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-900" title="This number is for the parent group, not only this company. Correct it if you know the company's own figure.">group-level</span>}</div>
+                          <button className="text-xs text-red-700 underline" onClick={() => deleteFact(f)} aria-label={`Delete fact ${f.field.replaceAll('_', ' ')}: ${f.value}`}>Delete</button>
+                        </div>
                         {f.quote && <blockquote className="mt-1 border-l-2 border-lime pl-2 text-xs text-slate">“{f.quote.slice(0, 220)}{f.quote.length > 220 ? '…' : ''}”</blockquote>}
                       </li>
                     ))}
                   </ul>
                 )}
             </section>
-            <ManualFact leadId={detail.id} onSaved={async () => {
-              setFacts(await api(`/leads/${detail.id}/facts`).catch(() => []))
-              api(`/leads/${detail.id}/score?icp_id=${icpId}`).then((s) => setScores((p) => ({ ...p, [detail.id]: s }))).catch(() => {})
-              load()
-            }} />
+            <ManualFact leadId={detail.id} onSaved={refreshDetail} />
           </div>
         </Drawer>
       )}
