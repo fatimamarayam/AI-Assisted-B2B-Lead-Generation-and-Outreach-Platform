@@ -6,7 +6,8 @@ Rules:
 - Always look for: industry, country, city, employees, ownership, decision_maker (CEO / managing director). \
 These matter most.
 - employees = total staff of the company. Never use a count of doctors, nurses, beds, clinics or patients as employees.
-- Give one value per fact (not a list).
+- Give one value per fact (not a list). employees is one number.
+- decision_maker = only the single top person (CEO, managing director, founder, chairman) as 'Name - Role'.
 - Only use sources that are about this exact company (not a similarly named one).
 - Every fact needs a "quote": an exact sentence copied from the source, and that source's URL.
 - Personal data: only business names and roles published on official pages (decision_maker). \
@@ -20,4 +21,4 @@ need_signal, trigger_event.
 SOURCES:
 {sources}
 """
-PROMPT_VERSION = "extract.v2"
+PROMPT_VERSION = "extract.v3"

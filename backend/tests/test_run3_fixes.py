@@ -276,3 +276,14 @@ def test_e1_name_named_by_two_websites_is_accepted():
 def test_e1_evaluator_health_care_spelling_and_plurals():
     from evaluation.evaluate import match
     assert match("industry", "Healthcare - Hospital + clinic group", "Hospitals and Health Care")
+
+
+def test_e2_one_employee_number_and_top_person_only():
+    from app.agents.research.graph import employee_number, plausible_employees, top_decision_maker
+    assert employee_number("in the range of 2,047 to 2,132") == "2089"
+    assert not plausible_employees("28", "Thumbay Clinics has 28 locations")
+    assert plausible_employees("7,519 employees", "Mediclinic employs 7,519 people")
+    assert top_decision_maker("Jamil Ahmed - CEO")
+    assert top_decision_maker("David Hadley - Chief Executive Officer")
+    assert not top_decision_maker("Ali Khan - SVP; Sara Noor - HR Chief; Omar Ali - Director")
+    assert not top_decision_maker("Sara Noor - Chief Human Resources Officer")

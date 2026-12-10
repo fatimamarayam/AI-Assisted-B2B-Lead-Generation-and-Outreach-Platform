@@ -149,8 +149,31 @@ _NOT_STAFF = re.compile(r"\d[\d,.+]*\s*(?:\w+\s+){0,2}(doctors?|physicians?|cons
                         r"facilities|clinics|hospitals|branches|centres|centers|locations|patients|visits)\b", re.I)
 
 
+_TOP_ROLE = re.compile(r"\b(ceo|chief executive|managing director|md|founder|co-founder|chairman|chairperson|president|"
+                       r"general manager|executive director|group ceo)\b", re.I)
+
+
+def top_decision_maker(value: str) -> bool:
+    """Only the top person (CEO, MD, founder...) and only one person per fact (evaluation #2)."""
+    if value.count(" - ") > 1 or ";" in value or re.search(r"\band\b.*\band\b", value):
+        return False
+    return bool(_TOP_ROLE.search(value))
+
+
+def employee_number(value: str) -> str | None:
+    """'in the range of 2,047 to 2,132' -> '2089'; '7,519 employees' -> '7519'; None when no number."""
+    from app.modules.leads.importer import to_int
+    n = to_int(value)
+    return str(n) if n else None
+
+
 def plausible_employees(value: str, quote: str) -> bool:
     if _NOT_STAFF.search(value):
+        return False
+    n = employee_number(value)
+    if n is None:
+        return False
+    if int(n) < 50 and not _STAFF_WORDS.search(value):  # "28" was a clinic count (evaluation #2)
         return False
     return bool(_STAFF_WORDS.search(value) or (_STAFF_WORDS.search(quote) and not _NOT_STAFF.search(quote)))
 
@@ -307,8 +330,13 @@ def build_graph(tools: ResearchTools):
                 dropped += 1
                 continue
             f = {**f, "value": clean_value(f["field"], str(f.get("value", "")))}
-            if f["field"] == "employees" and not plausible_employees(f["value"], f["quote"]):
-                not_staff += 1  # "1,732 doctors" is not the number of employees
+            if f["field"] == "employees":
+                if not plausible_employees(f["value"], f["quote"]):
+                    not_staff += 1  # "1,732 doctors" is not the number of employees
+                    continue
+                f["value"] = employee_number(f["value"])  # one plain number
+            if f["field"] == "decision_maker" and not top_decision_maker(f["value"]):
+                untrusted += 1  # a list of people or a non-top role (HR chief, SVP) is not the decision maker
                 continue
             if f["field"] == "trigger_event" and too_old(f"{f.get('value', '')} {f.get('quote', '')}"):
                 old += 1  # a 2009 lab opening is not a reason to write today (D-23)

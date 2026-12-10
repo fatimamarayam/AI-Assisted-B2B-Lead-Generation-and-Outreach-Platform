@@ -2,6 +2,7 @@
 import csv
 import io
 import re
+from datetime import date
 
 from openpyxl import load_workbook
 from rapidfuzz import fuzz
@@ -85,7 +86,11 @@ def to_int(value: str) -> int | None:
     s = value.lower().replace(",", "").replace("$", "").replace("usd", "").strip()
     # Dates are not part of the number: drop '(…)' notes and 'as of / in / since <year>' (D-20).
     s = re.sub(r"\([^)]*\)", " ", s)
-    s = re.sub(r"\b(as of|as at|in|since|by|from|until|updated)\b[^0-9]*\b(19|20)\d\d\b", " ", s).strip()
+    this_year = date.today().year
+
+    def _year(m: re.Match) -> str:  # only real past/current years ('2047 to 2132' are staff counts)
+        return " " if 1900 <= int(m.group(2)) <= this_year + 1 else m.group(0)
+    s = re.sub(r"\b(as of|as at|in|since|by|from|until|updated)\b[^0-9]*\b((?:19|20)\d\d)\b", _year, s).strip()
     mult = 1
     unit = re.search(r"\d\s*(k|thousand|m|mn|million|b|bn|billion)\b", s)
     if unit:
