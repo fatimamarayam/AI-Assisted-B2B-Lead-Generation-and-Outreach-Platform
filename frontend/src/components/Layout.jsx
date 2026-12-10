@@ -15,28 +15,36 @@ export default function Layout() {
   const logout = () => { setToken(null); navigate('/login') }
 
   return (
-    <div className="flex min-h-screen">
-      <aside className="flex w-56 flex-col bg-teal p-4 text-white">
-        <div className="mb-8 flex items-center gap-2 text-xl font-bold">
-          <img src="/leadora_icon.svg" alt="" className="h-8 w-8" /><span>Leadora<span className="text-lime">.</span></span>
+    // Three columns: fixed sidebar | fixed-width content | free space (left empty on purpose).
+    <div className="grid min-h-screen grid-cols-[15rem_minmax(0,68rem)_1fr]">
+      <aside className="sticky top-0 flex h-screen flex-col bg-teal px-4 py-6 text-white">
+        <div className="mb-8 flex items-center gap-2 px-2 text-lg font-bold tracking-tight">
+          <img src="/leadora_icon.svg" alt="" className="h-7 w-7" /><span>Leadora<span className="text-lime">.</span></span>
         </div>
-        <nav className="flex flex-1 flex-col gap-1">
+        <div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-white/40">Workspace</div>
+        <nav className="flex flex-1 flex-col gap-0.5">
           {NAV.map(([to, label]) => (
             <NavLink key={to} to={to} end={to === '/'}
-              className={({ isActive }) => `rounded-md px-3 py-2 text-sm ${isActive ? 'bg-lime font-semibold text-teal' : 'text-white/80 hover:bg-white/10'}`}>
+              className={({ isActive }) => `rounded-md px-3 py-2 text-sm transition-colors ${isActive ? 'bg-white/10 font-semibold text-white shadow-[inset_3px_0_0_var(--color-lime)]' : 'text-white/70 hover:bg-white/5 hover:text-white'}`}>
               {label}
             </NavLink>
           ))}
         </nav>
         {me && (
-          <div className="border-t border-white/20 pt-3 text-xs text-white/70">
-            <div className="font-semibold text-white">{me.name}</div>
-            <div>{me.workspace_name} ({me.role})</div>
-            <button onClick={logout} className="mt-2 underline">Log out</button>
+          <div className="flex items-center gap-3 border-t border-white/10 px-2 pt-4 text-xs">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-lime font-bold text-teal">
+              {me.name?.[0]?.toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-semibold text-white">{me.name}</div>
+              <div className="truncate text-white/50">{me.workspace_name} · {me.role}</div>
+            </div>
+            <button onClick={logout} className="text-white/60 hover:text-white" title="Log out">Log out</button>
           </div>
         )}
       </aside>
-      <main className="flex-1 p-8"><Outlet /></main>
+      <main className="min-w-0 border-r border-slate/10 bg-white/40 px-10 py-8"><Outlet /></main>
+      <div aria-hidden="true" />
     </div>
   )
 }
