@@ -39,9 +39,21 @@ def lead_to_dict(c: Company) -> dict:
     }
 
 
+def thresholds(c: Company) -> tuple[float, float]:
+    """The workspace's Hot and Warm thresholds (FR-M06-04), default 75 and 50."""
+    from sqlalchemy.orm import object_session
+    from app.modules.auth.models import Workspace
+    db = object_session(c)
+    ws = db.get(Workspace, c.workspace_id) if db is not None else None
+    if ws is None:
+        return 75.0, 50.0
+    return ws.hot_threshold or 75.0, ws.warm_threshold or 50.0
+
+
 def score_company(c: Company, icp: Icp) -> ScoreResult:
+    hot, warm = thresholds(c)
     return score_lead(lead_to_dict(c), [Attribute(**a) for a in icp.attributes],
-                      [Exclusion(**e) for e in icp.exclusions])
+                      [Exclusion(**e) for e in icp.exclusions], hot=hot, warm=warm)
 
 
 def default_icp(db, workspace_id: str, icp_id: str | None = None) -> Icp | None:

@@ -298,6 +298,16 @@ _STAFF_COUNT = re.compile(r"(?:over|more than|nearly|about|around|approximately|
                           r"healthcare professionals)\b", re.I)
 
 
+_GROUP_WORDS = re.compile(r"\b(the group|group employs|across the group|network of|parent company|holding company|"
+                          r"group-wide|our group|healthcare group|hospitals? group)\b", re.I)
+
+
+def group_level(company: str, quote: str) -> bool:
+    """A count for the parent group, not the lead itself (lab PC run on 4.16: 650 staff of Arabian Healthcare Group
+    was saved for RAK Hospital). Not flagged when the lead is itself the group."""
+    return bool(_GROUP_WORDS.search(quote)) and not re.search(r"\bgroup\b", company, re.I)
+
+
 def employees_from(company: str, docs: list[dict], domain: str | None) -> dict | None:
     """Rule step: "a team of over 1,200 staff" on the company's site (or a page about it) becomes a cited count."""
     for d in docs:
@@ -307,8 +317,9 @@ def employees_from(company: str, docs: list[dict], domain: str | None) -> dict |
             for m in _STAFF_COUNT.finditer(sentence):
                 value = m.group(0).strip()
                 if plausible_employees(value, sentence) and int(employee_number(value)) >= 20:
-                    return {"field": "employees", "value": employee_number(value), "quote": window(sentence, m.start()),
-                            "source_url": d["url"], "event_type": None}
+                    q = window(sentence, m.start())
+                    return {"field": "employees", "value": employee_number(value), "quote": q,
+                            "source_url": d["url"], "event_type": "group_level" if group_level(company, q) else None}
     return None
 
 
@@ -464,6 +475,7 @@ def build_graph(tools: ResearchTools):
                     not_staff += 1  # "1,732 doctors" is not the number of employees
                     continue
                 f["value"] = employee_number(f["value"])  # one plain number
+                f["event_type"] = "group_level" if group_level(s["company"], f["quote"]) else None
             if f["field"] == "decision_maker" and not top_decision_maker(f["value"]):
                 untrusted += 1  # a list of people or a non-top role (HR chief, SVP) is not the decision maker
                 continue

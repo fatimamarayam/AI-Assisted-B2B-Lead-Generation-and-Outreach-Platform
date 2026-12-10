@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
 
     public_base_url: str = "http://localhost:8000"  # used in unsubscribe links
+    frontend_base_url: str = "http://localhost:5173"  # used in password-reset and invite links
+    reset_minutes: int = 30  # FR-M01-06
+    invite_days: int = 7  # FR-M01-05
     run_scheduler: bool = True
     send_gap_seconds: int = 60  # FR-M08-03
     followup_days: int = 4  # FR-M09-04

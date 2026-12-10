@@ -92,3 +92,27 @@ def add_fact(lead_id: str, data: FactIn, db: Session = Depends(get_db), user: Cu
     apply_facts_to_company(company, list(db.scalars(select(Fact).where(Fact.company_id == lead_id))))
     db.commit()
     return fact
+
+
+@router.delete("/leads/{lead_id}/facts/{fact_id}", status_code=204)
+def delete_fact(lead_id: str, fact_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    """FR-M05-07: the user can remove a wrong fact. The lead's columns are rebuilt from the remaining facts."""
+    company = _lead(db, user, lead_id)
+    fact = db.scalar(select(Fact).where(Fact.id == fact_id, Fact.company_id == lead_id, Fact.workspace_id == user.workspace_id))
+    if not fact:
+        raise not_found("fact")
+    from app.modules.research.service import clear_agent_values
+    col_fields = {fact.field}
+    if fact.origin == "agent":
+        clear_agent_values(company, [fact], col_fields)
+    else:
+        from app.modules.research.service import _col
+        col = _col(fact.field)
+        if col:
+            setattr(company, col, "" if col == "description" else None)
+        if fact.field in ("tech_signal", "trigger_event"):
+            company.tech_signals = [x for x in (company.tech_signals or []) if x != fact.value]
+    db.delete(fact)
+    db.flush()
+    apply_facts_to_company(company, list(db.scalars(select(Fact).where(Fact.company_id == lead_id))))
+    db.commit()

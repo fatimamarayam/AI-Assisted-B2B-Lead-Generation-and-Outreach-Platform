@@ -1,0 +1,91 @@
+"""Sprint 5.0: SRS gaps closed (FR-M01-05 invites, FR-M01-06 reset, FR-M06-04 thresholds, FR-M08-01, FR-M05-07)."""
+import re
+
+from app.modules.auth import service as auth_service
+from tests.conftest import register
+
+API = "/api/v1"
+
+
+def _capture(monkeypatch):
+    sent = []
+    monkeypatch.setattr(auth_service, "send_account_email", lambda db, ws, to, subject, body: sent.append((to, body)) or True)
+    return sent
+
+
+def _token(body):
+    return re.search(r"token=([\w-]+)", body).group(1)
+
+
+def test_password_reset_single_use_and_unlocks(client, monkeypatch):
+    sent = _capture(monkeypatch)
+    register(client)
+    for _ in range(5):  # lock the account first (FR-M01-04)
+        client.post(f"{API}/auth/login", json={"email": "sara@nexasoft.example.com", "password": "Wrong1234"})
+    r = client.post(f"{API}/auth/forgot-password", json={"email": "sara@nexasoft.example.com"})
+    assert r.status_code == 202 and len(sent) == 1
+    # same answer for an unknown email, and no email (no account enumeration)
+    assert client.post(f"{API}/auth/forgot-password", json={"email": "nobody@example.com"}).status_code == 202 and len(sent) == 1
+    tok = _token(sent[0][1])
+    assert client.post(f"{API}/auth/reset-password", json={"token": tok, "password": "short"}).status_code == 422
+    r = client.post(f"{API}/auth/reset-password", json={"token": tok, "password": "NewPass123"})
+    assert r.status_code == 200 and r.json()["access_token"]
+    assert client.post(f"{API}/auth/reset-password", json={"token": tok, "password": "Other1234"}).status_code == 400
+    assert client.post(f"{API}/auth/login", json={"email": "sara@nexasoft.example.com", "password": "NewPass123"}).status_code == 200
+
+
+def test_invite_join_as_sales_user(client, monkeypatch):
+    sent = _capture(monkeypatch)
+    h = register(client)
+    r = client.post(f"{API}/team/invites", headers=h, json={"email": "ali@nexasoft.example.com"})
+    assert r.status_code == 201 and "accept-invite?token=" in r.json()["link"]
+    tok = _token(sent[0][1])
+    team = client.get(f"{API}/team", headers=h).json()
+    assert len(team["members"]) == 1 and team["invites"][0]["email"] == "ali@nexasoft.example.com"
+    r = client.post(f"{API}/auth/accept-invite", json={"token": tok, "name": "Ali", "password": "Joined123"})
+    assert r.status_code == 201
+    h2 = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    me = client.get(f"{API}/me", headers=h2).json()
+    assert me["role"] == "sales" and me["workspace_name"] == "NexaSoft"
+    assert client.post(f"{API}/team/invites", headers=h2, json={"email": "x@nexasoft.example.com"}).status_code == 403
+    assert client.post(f"{API}/auth/accept-invite", json={"token": tok, "name": "Ali", "password": "Joined123"}).status_code == 400
+    assert len(client.get(f"{API}/team", headers=h).json()["members"]) == 2
+
+
+def test_workspace_thresholds_change_tiers(client):
+    h = register(client)
+    icp = client.post(f"{API}/icps/from-template/uae-healthcare", headers=h).json()
+    lead = client.post(f"{API}/leads", headers=h, json={"name": "RAK Hospital", "industry": "Hospital", "city": "Ras Al Khaimah",
+                                                     "country": "United Arab Emirates", "employees": 1200, "ownership": "Private"}).json()
+    s1 = client.get(f"{API}/leads/{lead['id']}/score?icp_id={icp['id']}", headers=h).json()
+    assert client.put(f"{API}/settings/scoring", headers=h, json={"hot_threshold": 60, "warm_threshold": 70}).status_code == 422
+    assert client.put(f"{API}/settings/scoring", headers=h, json={"hot_threshold": s1["fit_score"] - 1, "warm_threshold": 10}).status_code == 200
+    s2 = client.get(f"{API}/leads/{lead['id']}/score?icp_id={icp['id']}", headers=h).json()
+    assert s2["fit_score"] == s1["fit_score"] and s2["tier"] == "Hot"
+    assert client.get(f"{API}/settings/scoring", headers=h).json()["warm_threshold"] == 10
+
+
+def test_remove_lead_from_campaign_and_delete_fact(client):
+    h = register(client)
+    lead = client.post(f"{API}/leads", headers=h, json={"name": "RAK Hospital"}).json()
+    c = client.post(f"{API}/campaigns", headers=h, json={"name": "Q1"}).json()
+    client.post(f"{API}/campaigns/{c['id']}/leads", headers=h, json={"lead_ids": [lead["id"]]})
+    r = client.delete(f"{API}/campaigns/{c['id']}/leads/{lead['id']}", headers=h)
+    assert r.status_code == 200 and r.json()["lead_ids"] == []
+    f = client.post(f"{API}/leads/{lead['id']}/facts", headers=h,
+                    json={"field": "city", "value": "Dubai", "source_url": "user"}).json()
+    assert client.get(f"{API}/leads/{lead['id']}", headers=h).json()["city"] == "Dubai"
+    assert client.delete(f"{API}/leads/{lead['id']}/facts/{f['id']}", headers=h).status_code == 204
+    assert client.get(f"{API}/leads/{lead['id']}", headers=h).json()["city"] is None
+    other = register(client, email="x@other.example.com", ws="Other")
+    assert client.delete(f"{API}/leads/{lead['id']}/facts/{f['id']}", headers=other).status_code == 404
+
+
+def test_group_level_staff_count_is_flagged():
+    from app.agents.research.graph import employees_from, group_level
+    assert group_level("RAK Hospital", "The group employs 650 people.")
+    assert not group_level("Arabian Healthcare Group", "The group employs 650 people.")
+    assert not group_level("RAK Hospital", "RAK Hospital has 650 staff.")
+    f = employees_from("RAK Hospital", [{"url": "https://rakhospital.com/about",
+                                         "text": "RAK Hospital is part of a group. The group employs 650 people."}], "rakhospital.com")
+    assert f["value"] == "650" and f["event_type"] == "group_level"

@@ -87,6 +87,18 @@ def add_leads(cid: str, data: LeadIds, db: Session = Depends(get_db), user: Curr
     return _out(db, c)
 
 
+@router.delete("/campaigns/{cid}/leads/{lead_id}", response_model=CampaignOut)
+def remove_lead(cid: str, lead_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    """FR-M08-01: remove a lead from a campaign (the lead itself is kept)."""
+    c = _campaign(db, user, cid)
+    link = db.scalar(select(CampaignLead).where(CampaignLead.campaign_id == cid, CampaignLead.company_id == lead_id,
+                                                CampaignLead.workspace_id == user.workspace_id))
+    if link:
+        db.delete(link)
+        db.commit()
+    return _out(db, c)
+
+
 # ---------- SMTP settings ----------
 class SmtpIn(BaseModel):
     host: str = Field(min_length=1)
