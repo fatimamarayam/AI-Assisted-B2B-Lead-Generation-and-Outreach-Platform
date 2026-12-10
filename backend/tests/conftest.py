@@ -4,6 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///./test_leadora.db"
 os.environ["JWT_SECRET"] = "test-secret"
 os.environ["RUN_SCHEDULER"] = "false"
 os.environ["SEND_GAP_SECONDS"] = "0"
+os.environ["SEMANTIC_SCORING"] = "false"  # no Ollama in tests; test_sprint5 turns it on with a fake embedder
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

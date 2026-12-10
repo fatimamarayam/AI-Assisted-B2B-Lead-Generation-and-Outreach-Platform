@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     model_write: str = "qwen2.5:7b"
     model_classify: str = "qwen2.5:3b"
     model_embed: str = "nomic-embed-text"
+    semantic_scoring: bool = True  # FR-M06-03: FitScore = 0.6 rule + 0.4 semantic when embeddings are available
     llm_num_ctx: int = 8192  # tokens the model reads at once
     llm_timeout_s: int = 300
 

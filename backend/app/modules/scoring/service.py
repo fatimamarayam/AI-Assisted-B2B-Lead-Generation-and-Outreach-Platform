@@ -3,6 +3,7 @@ from sqlalchemy import select
 
 from app.modules.icp.models import Icp
 from app.modules.leads.models import Company
+from app.modules.scoring import semantic  # noqa: F401  (registers the embedding cache table)
 from app.modules.scoring.engine import Attribute, Exclusion, ScoreResult, score_lead
 
 
@@ -50,10 +51,16 @@ def thresholds(c: Company) -> tuple[float, float]:
     return ws.hot_threshold or 75.0, ws.warm_threshold or 50.0
 
 
-def score_company(c: Company, icp: Icp) -> ScoreResult:
+def score_company(c: Company, icp: Icp, compute_semantic: bool = False) -> ScoreResult:
+    """compute_semantic=False uses only cached embeddings (fast, for lists and the dashboard); the lead's own
+    score request computes missing embeddings once."""
+    from sqlalchemy.orm import object_session
+    from app.modules.scoring.semantic import semantic_score
     hot, warm = thresholds(c)
+    db = object_session(c)
+    sem = semantic_score(db, c, icp, compute_semantic) if db is not None else None
     return score_lead(lead_to_dict(c), [Attribute(**a) for a in icp.attributes],
-                      [Exclusion(**e) for e in icp.exclusions], hot=hot, warm=warm)
+                      [Exclusion(**e) for e in icp.exclusions], semantic_score=sem, hot=hot, warm=warm)
 
 
 def default_icp(db, workspace_id: str, icp_id: str | None = None) -> Icp | None:

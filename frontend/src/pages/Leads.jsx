@@ -247,6 +247,9 @@ export default function Leads() {
               <section>
                 <h3 className="mb-2 font-semibold">Fit score {score.fit_score.toFixed(0)} / 100</h3>
                 <Bar value={score.fit_score} />
+                <p className="hint">{score.semantic_score != null
+                  ? `Rule match ${score.rule_score.toFixed(0)} × 60% + meaning match ${score.semantic_score.toFixed(0)} × 40% (how close the lead's description is to your services and ICP needs).`
+                  : `Rule match ${score.rule_score.toFixed(0)}. The meaning match is added once the lead has a description or research facts.`}</p>
                 <ul className="mt-3 space-y-1">
                   {score.reasons.map((r, i) => (
                     <li key={i} className={`flex justify-between gap-3 ${r.direction === '+' ? 'text-green-800' : 'text-red-800'}`}>

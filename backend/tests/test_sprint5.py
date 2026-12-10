@@ -89,3 +89,37 @@ def test_group_level_staff_count_is_flagged():
     f = employees_from("RAK Hospital", [{"url": "https://rakhospital.com/about",
                                          "text": "RAK Hospital is part of a group. The group employs 650 people."}], "rakhospital.com")
     assert f["value"] == "650" and f["event_type"] == "group_level"
+
+
+def test_semantic_score_mixes_into_fitscore_and_falls_back(client, monkeypatch):
+    from app.core.config import get_settings
+    from app.modules.scoring import semantic
+    monkeypatch.setattr(get_settings(), "semantic_scoring", True)
+    calls = []
+
+    def fake(text):  # tiny bag-of-words embedder: shared words -> similar vectors
+        calls.append(text)
+        vocab = ["patient", "portal", "hospital", "telemedicine", "software", "systems", "digital"]
+        return [float(text.lower().count(w)) + 0.01 for w in vocab]
+    semantic.set_embedder(fake)
+    try:
+        h = register(client)
+        client.put(f"{API}/profile", headers=h, json={"company_name": "NexaSoft", "services": ["Patient portals", "Hospital systems"]})
+        icp = client.post(f"{API}/icps/from-template/uae-healthcare", headers=h).json()
+        lead = client.post(f"{API}/leads", headers=h, json={"name": "RAK Hospital", "industry": "Hospital", "city": "Dubai"}).json()
+        s0 = client.get(f"{API}/leads/{lead['id']}/score?icp_id={icp['id']}", headers=h).json()
+        assert s0["semantic_score"] is None  # only a name and city: not enough text, rule score only
+        client.post(f"{API}/leads/{lead['id']}/facts", headers=h, json={"field": "description", "source_url": "user",
+                    "value": "Tertiary hospital offering telemedicine and a patient portal for digital care."})
+        s1 = client.get(f"{API}/leads/{lead['id']}/score?icp_id={icp['id']}", headers=h).json()
+        assert 0 < s1["semantic_score"] <= 100
+        assert abs(s1["fit_score"] - round(0.6 * s1["rule_score"] + 0.4 * s1["semantic_score"], 2)) < 0.01
+        n = len(calls)
+        s2 = client.get(f"{API}/leads/{lead['id']}/score?icp_id={icp['id']}", headers=h).json()
+        assert s2["fit_score"] == s1["fit_score"] and len(calls) == n  # cached: deterministic, no new embedding calls
+        semantic.set_embedder(lambda t: (_ for _ in ()).throw(ConnectionError("no ollama")))
+        client.post(f"{API}/leads/{lead['id']}/facts", headers=h, json={"field": "need_signal", "value": "New wing", "source_url": "user"})
+        s3 = client.get(f"{API}/leads/{lead['id']}/score?icp_id={icp['id']}", headers=h).json()
+        assert s3["semantic_score"] is None and s3["fit_score"] == s3["rule_score"]  # model down: rule score only
+    finally:
+        semantic.set_embedder(None)

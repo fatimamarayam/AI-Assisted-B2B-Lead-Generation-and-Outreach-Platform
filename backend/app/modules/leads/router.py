@@ -78,7 +78,7 @@ def get_score(lead_id: str, icp_id: str, db: Session = Depends(get_db),
         raise not_found("lead")
     if not icp:
         raise not_found("icp")
-    result = score_company(lead, icp)
+    result = score_company(lead, icp, compute_semantic=True)
     lead.completeness = result.completeness
     db.commit()
     return ScoreOut(lead_id=lead.id, icp_id=icp.id, icp_version=icp.version, **asdict(result))
