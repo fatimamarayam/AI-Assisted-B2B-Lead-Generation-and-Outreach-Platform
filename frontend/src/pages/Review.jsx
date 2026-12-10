@@ -1,115 +1,164 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { useAutoRefresh, useLive } from '../components/live'
+import { Badge, EmptyState, PageHeader, Spinner, useDialog, useToast } from '../components/ui'
 
-const STATUS_STYLE = { NeedsFix: 'bg-amber-200 text-amber-900', ReadyForReview: 'bg-lime text-teal',
-  Approved: 'bg-teal text-white', Rejected: 'bg-red-100 text-red-800', Failed: 'bg-red-100 text-red-800', Generating: 'bg-slate/20 text-slate' }
+const FILTERS = [['open', 'To review'], ['Approved', 'Approved'], ['Sent', 'Sent'], ['Rejected', 'Rejected'], ['', 'All']]
 
 export default function Review() {
+  const toast = useToast()
+  const dialog = useDialog()
+  const { bump } = useLive()
   const [drafts, setDrafts] = useState([])
+  const [loaded, setLoaded] = useState(false)
   const [leads, setLeads] = useState({})
+  const [filter, setFilter] = useState('open')
   const [current, setCurrent] = useState(null)
   const [facts, setFacts] = useState([])
   const [text, setText] = useState({ subject: '', body: '' })
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
   const [to, setTo] = useState('')
-  const [sendMsg, setSendMsg] = useState('')
+  const [maxWords, setMaxWords] = useState(150)
 
-  async function load() {
+  const load = useCallback(async () => {
     const [d, l] = await Promise.all([api('/drafts'), api('/leads?size=200')])
-    setDrafts(d); setLeads(Object.fromEntries(l.map((x) => [x.id, x])))
-  }
-  useEffect(() => { load().catch((e) => setError(e.message)) }, [])
+    setDrafts(d); setLeads(Object.fromEntries(l.map((x) => [x.id, x]))); setLoaded(true)
+  }, [])
+  useAutoRefresh(() => load().catch((e) => toast(e.message, 'error')), 15000)
+  useEffect(() => { api('/profile').then((p) => p?.max_words && setMaxWords(p.max_words)).catch(() => {}) }, [])
+
+  const changed = current && (text.subject !== current.subject || text.body !== current.body)
 
   async function open(d) {
-    setCurrent(d); setText({ subject: d.subject, body: d.body }); setError('')
+    if (changed && !(await dialog.confirm({ title: 'Discard your changes?', message: 'You edited this email but did not save it.', okText: 'Discard', danger: true }))) return
+    setCurrent(d); setText({ subject: d.subject, body: d.body }); setTo('')
     setFacts(await api(`/leads/${d.company_id}/facts`).catch(() => []))
   }
 
-  async function act(path, body) {
-    setBusy(true); setError('')
+  async function act(path, body, done) {
+    setBusy(path || 'save')
     try {
       const d = await api(`/drafts/${current.id}${path}`, { method: path ? 'POST' : 'PUT', body })
-      setCurrent(d); setText({ subject: d.subject, body: d.body }); load()
-    } catch (e) { setError(e.message) } finally { setBusy(false) }
+      setCurrent(d); setText({ subject: d.subject, body: d.body }); load(); bump(); toast(done)
+    } catch (e) { toast(e.message, 'error') } finally { setBusy('') }
+  }
+
+  async function regenerate() {
+    const instruction = await dialog.prompt({ title: 'Write a new version', label: 'Instruction for the AI (optional)',
+      placeholder: 'e.g. Shorter, and mention their new cardiac centre', okText: 'Regenerate' })
+    if (instruction === null) return
+    act('/regenerate', { instruction }, 'New version written. Check it before approving.')
+  }
+  async function reject() {
+    const reason = await dialog.prompt({ title: 'Reject this email?', label: 'Reason (optional, helps the team)', okText: 'Reject', danger: true })
+    if (reason === null) return
+    act('/reject', { reason }, 'Email rejected.')
   }
 
   async function send() {
-    setBusy(true); setError(''); setSendMsg('')
+    const ok = await dialog.confirm({ title: 'Send this email?', message: `It goes to ${to} from your SMTP account. Sent emails cannot be called back.`, okText: 'Send' })
+    if (!ok) return
+    setBusy('send')
     try {
       await api(`/drafts/${current.id}/send`, { method: 'POST', body: { to_email: to } })
       const r = await api('/messages/process', { method: 'POST' })
-      setSendMsg(r.sent ? 'Sent.' : 'Queued. It will be sent within a minute.')
-      setCurrent(await api(`/drafts/${current.id}`)); load()
-    } catch (e) { setError(e.message) } finally { setBusy(false) }
+      toast(r.sent ? `Sent to ${to}.` : 'Queued. It will be sent within a minute (daily limit and 60 s gap apply).')
+      setCurrent(await api(`/drafts/${current.id}`)); load(); bump()
+    } catch (e) { toast(e.message, 'error') } finally { setBusy('') }
   }
 
+  const shown = drafts.filter((d) => (filter === 'open' ? ['ReadyForReview', 'NeedsFix', 'Generating'].includes(d.status) : !filter || d.status === filter))
   const editable = current && ['NeedsFix', 'ReadyForReview'].includes(current.status)
-  const changed = current && (text.subject !== current.subject || text.body !== current.body)
   const used = facts.filter((f) => current?.facts_used.includes(f.id))
+  const words = text.body.trim() ? text.body.trim().split(/\s+/).length : 0
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Review queue</h1>
-      <p className="text-sm text-slate">Nothing is sent until you approve it.</p>
-      <div className="grid gap-4 lg:grid-cols-[260px_1fr_280px]">
-        <div className="card space-y-1 p-2">
-          {drafts.length === 0 && <p className="p-2 text-sm text-slate">No drafts yet. Select leads and click "Draft email".</p>}
-          {drafts.map((d) => (
-            <button key={d.id} onClick={() => open(d)} className={`w-full rounded p-2 text-left text-sm ${current?.id === d.id ? 'bg-mist' : 'hover:bg-mist/60'}`}>
-              <div className="font-medium">{leads[d.company_id]?.name || 'Lead'}</div>
-              <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[d.status]}`}>{d.status}</span>
+    <div>
+      <PageHeader title="Review queue" subtitle="Every email is checked by you before it can be sent. Nothing leaves Leadora without your approval." />
+      <div className="grid gap-4 lg:grid-cols-[240px_1fr_250px]">
+        <div className="card space-y-2 p-2">
+          <div role="tablist" aria-label="Filter drafts" className="flex flex-wrap gap-1 p-1">
+            {FILTERS.map(([v, l]) => (
+              <button key={v} role="tab" aria-selected={filter === v} onClick={() => setFilter(v)}
+                className={`rounded-full px-2 py-0.5 text-xs ${filter === v ? 'bg-teal text-white' : 'bg-mist text-teal hover:bg-mist/70'}`}>{l}</button>
+            ))}
+          </div>
+          {!loaded && <p className="p-2 text-sm text-slate"><Spinner /> Loading…</p>}
+          {loaded && shown.length === 0 && <p className="p-2 text-sm text-slate">Nothing here. Draft emails from the <Link className="underline" to="/leads">Leads</Link> page.</p>}
+          {shown.map((d) => (
+            <button key={d.id} onClick={() => open(d)} aria-current={current?.id === d.id}
+              className={`w-full rounded-md p-2 text-left text-sm ${current?.id === d.id ? 'bg-mist ring-1 ring-teal/20' : 'hover:bg-mist/60'}`}>
+              <div className="truncate font-medium">{leads[d.company_id]?.name || 'Lead'}</div>
+              <div className="truncate text-xs text-slate">{d.subject || '…'}</div>
+              <Badge value={d.status} className="mt-1" />
             </button>
           ))}
         </div>
 
         {current ? (
-          <div className="card space-y-3">
-            <div className="flex items-center justify-between">
+          <div className="card space-y-4">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="font-semibold">{leads[current.company_id]?.name}</h2>
-              <span className="text-xs text-slate">version {current.version} · {current.tone}</span>
+              <div className="flex items-center gap-2 text-xs text-slate"><Badge value={current.status} />version {current.version} · {current.tone}</div>
             </div>
-            {current.error && <p className="text-sm text-red-700">{current.error}</p>}
-            <label className="block text-sm text-slate">Subject
+            {current.error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700">{current.error}</p>}
+            <label className="label">Subject
               <input className="input mt-1" value={text.subject} disabled={!editable} onChange={(e) => setText({ ...text, subject: e.target.value })} /></label>
-            <label className="block text-sm text-slate">Body
-              <textarea className="input mt-1 h-56" value={text.body} disabled={!editable} onChange={(e) => setText({ ...text, body: e.target.value })} /></label>
+            <label className="label">Body
+              <textarea className="input mt-1 h-64 leading-relaxed" value={text.body} disabled={!editable} onChange={(e) => setText({ ...text, body: e.target.value })} /></label>
+            <div className="flex justify-between text-xs">
+              <span className={words > maxWords ? 'font-semibold text-red-700' : 'text-slate'}>{words} / {maxWords} words</span>
+              {changed && <span className="font-semibold text-amber-700">Unsaved changes</span>}
+            </div>
             {current.unsupported.length > 0 && (
-              <div className="rounded border border-amber-400 bg-amber-50 p-2 text-sm">
-                <b>Fact check:</b> {current.unsupported.join(' ')} Fix the text or regenerate.
+              <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
+                <b>Fact check found problems:</b>
+                <ul className="ml-5 mt-1 list-disc">{current.unsupported.map((u, i) => <li key={i}>{u}</li>)}</ul>
+                <p className="mt-1 text-slate">Fix the text and save, or regenerate. You can approve only after the check passes.</p>
               </div>
             )}
-            {error && <p className="text-sm text-red-700">{error}</p>}
             {editable && (
-              <div className="flex flex-wrap gap-2">
-                <button className="btn" disabled={busy || changed || current.status !== 'ReadyForReview'} onClick={() => act('/approve')}>Approve</button>
-                <button className="btn-ghost" disabled={busy || !changed} onClick={() => act('', text)}>Save edit</button>
-                <button className="btn-ghost" disabled={busy} onClick={() => act('/regenerate', { instruction: prompt('Any instruction for the new version? (optional)') || '' })}>
-                  {busy ? 'Working…' : 'Regenerate'}</button>
-                <button className="btn-ghost" disabled={busy} onClick={() => act('/reject', { reason: prompt('Reason for rejecting? (optional)') || '' })}>Reject</button>
+              <div className="flex flex-wrap gap-2 border-t border-slate/10 pt-4">
+                <button className="btn" disabled={!!busy || changed || current.status !== 'ReadyForReview'}
+                  title={changed ? 'Save your edit first' : current.status !== 'ReadyForReview' ? 'Fix the fact-check problems first' : 'Approve for sending'}
+                  onClick={() => act('/approve', undefined, 'Approved. You can send it now.')}>{busy === '/approve' && <Spinner />}Approve</button>
+                <button className="btn-ghost" disabled={!!busy || !changed} onClick={() => act('', text, 'Edit saved and fact-checked again.')}>{busy === 'save' && <Spinner />}Save edit</button>
+                {changed && <button className="btn-ghost" onClick={() => setText({ subject: current.subject, body: current.body })}>Undo changes</button>}
+                <button className="btn-ghost" disabled={!!busy} onClick={regenerate}>{busy === '/regenerate' && <Spinner />}{busy === '/regenerate' ? 'Writing…' : 'Regenerate'}</button>
+                <button className="btn-ghost ml-auto text-red-700" disabled={!!busy} onClick={reject}>Reject</button>
               </div>
             )}
             {current.status === 'Approved' && (
-              <div className="flex flex-wrap items-center gap-2 rounded bg-mist p-2">
-                <span className="text-sm">Approved. Send to:</span>
-                <input className="input w-72" type="email" placeholder="generic company email, e.g. info@…" value={to} onChange={(e) => setTo(e.target.value)} />
-                <button className="btn" disabled={busy || !to} onClick={send}>Send</button>
-              </div>)}
-            {current.status === 'Sent' && <p className="text-sm text-teal">Sent. {sendMsg}</p>}
+              <form className="flex flex-wrap items-end gap-2 rounded-md bg-mist p-3" onSubmit={(e) => { e.preventDefault(); send() }}>
+                <label className="label flex-1">Send to
+                  <input className="input mt-1" type="email" required placeholder="generic company address, e.g. info@company.com" value={to} onChange={(e) => setTo(e.target.value)} />
+                </label>
+                <button className="btn" disabled={!!busy || !to}>{busy === 'send' && <Spinner />}Send</button>
+              </form>)}
+            {current.status === 'Sent' && <p className="rounded-md bg-teal/10 p-3 text-sm text-teal">This email was sent. Replies are logged in the Inbox.</p>}
           </div>
-        ) : <div className="card text-sm text-slate">Select a draft to review it.</div>}
+        ) : (
+          <div className="card"><EmptyState title="Select an email" text="Pick a draft on the left to read it, check its facts and approve, edit, regenerate or reject it." /></div>
+        )}
 
-        <div className="card space-y-3 text-sm">
-          <h3 className="font-semibold">Facts used</h3>
-          {used.length === 0 && <p className="text-slate">None.</p>}
-          {used.map((f) => (
-            <div key={f.id}><div>{f.value}</div>
-              {f.source_url.startsWith('http') && <a className="text-xs underline" href={f.source_url} target="_blank" rel="noreferrer">source</a>}</div>
-          ))}
-          {current?.needs?.length > 0 && <>
-            <h3 className="pt-2 font-semibold">Needs selected</h3>
-            {current.needs.map((n, i) => <div key={i}>{n.need}<div className="text-xs text-slate">matches: {n.matching_service}</div></div>)}
-          </>}
+        <div className="card space-y-4 text-sm">
+          <section>
+            <h3 className="mb-2 font-semibold">Facts used</h3>
+            {!current ? <p className="text-slate">-</p> : used.length === 0 ? <p className="text-slate">No researched fact is used in this email.</p> : used.map((f) => (
+              <div key={f.id} className="mb-2 rounded-md border border-slate/10 p-2">
+                <div className="text-xs uppercase tracking-wide text-slate">{f.field.replaceAll('_', ' ')}</div>
+                <div>{f.value}</div>
+                {f.source_url?.startsWith('http') && <a className="text-xs underline" href={f.source_url} target="_blank" rel="noreferrer">source ↗</a>}
+              </div>
+            ))}
+          </section>
+          {current?.needs?.length > 0 && (
+            <section>
+              <h3 className="mb-2 font-semibold">Why this email</h3>
+              {current.needs.map((n, i) => <div key={i} className="mb-2">{n.need}<div className="text-xs text-slate">Service: {n.matching_service}</div></div>)}
+            </section>
+          )}
         </div>
       </div>
     </div>

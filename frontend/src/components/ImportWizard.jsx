@@ -34,11 +34,15 @@ export default function ImportWizard({ onDone }) {
 
   return (
     <div className="card space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="font-semibold">Import leads from CSV or Excel</h2>
-        <input type="file" accept=".csv,.xlsx" onChange={pick} className="text-sm" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-semibold">Import leads from CSV or Excel</h2>
+          <p className="hint">Up to 1,000 rows. You check the column mapping before anything is saved; existing companies are merged by domain.</p>
+        </div>
+        <label className="btn-ghost cursor-pointer">Choose file…
+          <input type="file" accept=".csv,.xlsx" onChange={(e) => { pick(e); e.target.value = '' }} className="sr-only" /></label>
       </div>
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
       {result && (
         <p className="rounded bg-mist p-2 text-sm">
           Imported: {result.created} new, {result.merged} merged with existing, {result.skipped} skipped (no name).
@@ -67,7 +71,10 @@ export default function ImportWizard({ onDone }) {
               </tbody>
             </table>
           </div>
-          <button className="btn" onClick={commit}>Import {preview.total_rows} rows</button>
+          <div className="flex gap-2">
+            <button className="btn" onClick={commit}>Import {preview.total_rows} rows</button>
+            <button className="btn-ghost" onClick={() => setPreview(null)}>Cancel</button>
+          </div>
         </>
       )}
     </div>

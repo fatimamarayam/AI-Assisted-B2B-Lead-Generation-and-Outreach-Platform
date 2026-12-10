@@ -9,7 +9,11 @@ export async function api(path, { method = 'GET', body } = {}) {
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
   const res = await fetch(BASE + path, { method, headers, body: body ? JSON.stringify(body) : undefined })
-  if (res.status === 401) setToken(null)
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    // Session expired (JWT is valid 24 h): go back to login and say why.
+    setToken(null)
+    if (!location.pathname.startsWith('/login')) location.assign('/login?expired=1')
+  }
   if (res.status === 204) return null
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
