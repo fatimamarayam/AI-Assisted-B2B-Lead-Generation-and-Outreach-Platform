@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     model_embed: str = "nomic-embed-text"
     semantic_scoring: bool = True  # FR-M06-03: FitScore = 0.6 rule + 0.4 semantic when embeddings are available
     llm_num_ctx: int = 8192  # tokens the model reads at once
+    # Layers to put on the GPU. Empty = Ollama decides. On a 4 GB card the 7B model can crash when Ollama puts all
+    # of it on the GPU (lab PC, Dec 10); LLM_NUM_GPU=20 keeps part of it on the CPU.
+    llm_num_gpu: int | None = None
     llm_timeout_s: int = 300
 
 
