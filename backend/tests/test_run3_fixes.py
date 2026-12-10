@@ -287,3 +287,61 @@ def test_e2_one_employee_number_and_top_person_only():
     assert top_decision_maker("David Hadley - Chief Executive Officer")
     assert not top_decision_maker("Ali Khan - SVP; Sara Noor - HR Chief; Omar Ali - Director")
     assert not top_decision_maker("Sara Noor - Chief Human Resources Officer")
+
+
+# --- Sprint 4.13: fixes from the first lab PC run (qwen2.5:3b, Dec 10) -----------------------------------
+
+def test_l1_mojibake_text_is_repaired():
+    from app.gateway.web import repair_text
+    assert repair_text("the groupâ\u0080\u0099s hospitals") == "the group’s hospitals"
+    assert repair_text("groupâ€™s café") == "group’s café"
+    assert repair_text("Café — normal text") == "Café — normal text"
+
+
+def test_l2_place_fact_needs_a_quote_that_names_the_place():
+    from app.agents.research.graph import ResearchTools, run_research
+    from app.agents.research.schema import ExtractedFact
+    page = ("RAK Hospital is part of Arabian Healthcare Group. It is a private hospital. "
+            "The hospital is located in Ras Al Khaimah, United Arab Emirates.")
+    weak = "RAK Hospital is part of Arabian Healthcare Group."
+    hints = [{"field": "country", "values": ["United Arab Emirates", "UAE"],
+              "canonical": {"United Arab Emirates": "United Arab Emirates", "UAE": "United Arab Emirates"}},
+             {"field": "city", "values": ["Ras Al Khaimah", "Dubai"]}]
+
+    def extract(company, docs):
+        u = docs[0]["url"]
+        return [ExtractedFact(field="country", value="UAE", quote=weak, source_url=u),
+                ExtractedFact(field="city", value="Dubai", quote=weak, source_url=u)]
+    tools = ResearchTools(search=lambda q: [], news=lambda q: [], fetch=lambda u: page, extract=extract)
+    r = run_research("RAK Hospital", "rakhospital.com", tools, hints)
+    facts = {f["field"]: f for f in r["facts"]}
+    assert "United Arab Emirates" in facts["country"]["quote"]      # weak quote replaced by the real sentence
+    assert facts["city"]["value"] != "Dubai"                         # Dubai is never named: LLM value dropped
+    assert "Ras Al Khaimah" in facts["city"]["quote"]                 # rule step finds the real city instead
+
+
+def test_l3_generic_email_is_retried_with_a_specific_fact():
+    from app.agents.outreach.graph import OutreachTools, build_graph
+    from app.agents.outreach.schema import Draft, Need
+    seen = []
+
+    def analyse(lead, seller):
+        return [Need(need="Custom software", evidence_fact_id="f1", matching_service="Patient portals"),
+                Need(need="Patient access", evidence_fact_id="f2", matching_service="Patient portals")]
+
+    def write(lead, needs, seller, tone, instruction):
+        seen.append(instruction)
+        extra = "Its new 50-bed cardiac centre opened this year. " if "cardiac" in instruction else ""
+        return Draft(subject="Patient portal idea for RAK Hospital",
+                     body="Dear RAK Hospital team, " + extra + "Hospitals often may benefit from patient portals. " * 5
+                          + "Would you be open to a 15-minute call next week?", facts_used=[])
+
+    lead = {"name": "RAK Hospital", "facts": [
+        {"id": "f1", "field": "city", "value": "Ras Al Khaimah", "quote": ""},
+        {"id": "f2", "field": "trigger_event", "value": "new 50-bed cardiac centre opened", "quote": ""}]}
+    out = build_graph(OutreachTools(analyse=analyse, write=write)).invoke(
+        {"lead": lead, "seller": {"company_name": "NexaSoft", "services": ["Patient portals"]}},
+        {"configurable": {"thread_id": "t413"}})
+    assert out["needs"][0]["evidence_fact_id"] == "f2"               # specific evidence first, not the city
+    assert any("cardiac" in i for i in seen)                          # retry asked for the specific fact
+    assert "f2" in out["facts_used"]

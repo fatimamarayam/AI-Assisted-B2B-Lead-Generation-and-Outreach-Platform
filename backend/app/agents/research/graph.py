@@ -191,6 +191,60 @@ def too_old(text: str) -> bool:
     return bool(years) and max(years) < date.today().year - TRIGGER_MAX_AGE_YEARS
 
 
+# --- Place facts must be proved by their quote (lab PC test, Dec 10: "UAE" was saved with a quote that only
+# talked about Arabian Healthcare Group) ---------------------------------------------------------------------
+PLACE_FIELDS = ("country", "city")
+PLACE_ALIASES = {"uae": ["uae", "u.a.e", "united arab emirates", "emirates"],
+                 "united arab emirates": ["uae", "u.a.e", "united arab emirates", "emirates"],
+                 "ksa": ["ksa", "saudi arabia"], "saudi arabia": ["ksa", "saudi arabia"],
+                 "usa": ["usa", "united states", "u.s."], "united states": ["usa", "united states", "u.s."],
+                 "uk": ["uk", "united kingdom"], "united kingdom": ["uk", "united kingdom"]}
+
+
+def place_words(value: str, hints: list[dict]) -> list[str]:
+    """All spellings that prove a place value: the value itself, known aliases, and ICP values with that meaning."""
+    v = value.strip().lower()
+    words = {v, *PLACE_ALIASES.get(v, [])}
+    for h in hints:
+        if h["field"] in PLACE_FIELDS:
+            canon = {k.lower(): c.lower() for k, c in h.get("canonical", {}).items()}
+            meaning = canon.get(v, v)
+            for x in h["values"]:
+                if canon.get(x.lower(), x.lower()) == meaning:  # "United Arab Emirates" and "UAE" mean the same
+                    words.add(x.lower())
+    return [w for w in words if w]
+
+
+def place_supported(value: str, quote: str, hints: list[dict]) -> bool:
+    low = quote.lower()
+    return any(_mentions_place(low, w) for w in place_words(value, hints))
+
+
+def sentence_with(text: str, words: list[str], limit: int = 300) -> str | None:
+    """The first sentence of text that names one of words, cut to a window around the match."""
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        low = sentence.lower()
+        for w in words:
+            m = re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", low)
+            if m:
+                return window(sentence, m.start(), limit)
+    return None
+
+
+def window(sentence: str, at: int, limit: int = 300) -> str:
+    """Cut a long sentence to at most limit characters around position at, on word boundaries."""
+    sentence = sentence.strip()
+    if len(sentence) <= limit:
+        return sentence
+    start = max(0, min(at - limit // 2, len(sentence) - limit))
+    piece = sentence[start:start + limit]
+    if start > 0:
+        piece = piece.split(" ", 1)[-1]
+    if start + limit < len(sentence):
+        piece = piece.rsplit(" ", 1)[0]
+    return piece.strip()
+
+
 def corroborated(value: str, docs: list[dict]) -> bool:
     """A name from an ordinary website is accepted when at least two different websites name the same person
     (evaluation #1: the real CEOs were dropped because they appeared only on non-official sites)."""
@@ -321,6 +375,8 @@ def build_graph(tools: ResearchTools):
         empty = 0
         old = 0
         not_staff = 0
+        weak = 0
+        raw_by_url = {d["url"]: d["text"] for d in s["docs"]}
         for f in s.get("facts", []):
             if EMPTY_VALUE.match(str(f.get("value", "")).strip()):  # "Not specified" is not a fact (D-15)
                 empty += 1
@@ -330,6 +386,12 @@ def build_graph(tools: ResearchTools):
                 dropped += 1
                 continue
             f = {**f, "value": clean_value(f["field"], str(f.get("value", "")))}
+            if f["field"] in PLACE_FIELDS and not place_supported(f["value"], f["quote"], s.get("hints", [])):
+                better = sentence_with(raw_by_url.get(f["source_url"], ""), place_words(f["value"], s.get("hints", [])))
+                if not better:
+                    weak += 1  # the quote does not name the place, and the page never does either
+                    continue
+                f["quote"] = better  # same page, but the sentence that really names the place
             if f["field"] == "employees":
                 if not plausible_employees(f["value"], f["quote"]):
                     not_staff += 1  # "1,732 doctors" is not the number of employees
@@ -349,10 +411,11 @@ def build_graph(tools: ResearchTools):
                     continue
             kept.append(f)
         kept += derive_from_sources(s, kept)
-        return {"facts": kept, "dropped": dropped + untrusted,
+        return {"facts": kept, "dropped": dropped + untrusted + weak,
                 "log": s["log"] + [f"{len(kept)} facts kept, {dropped} dropped (quote not in source), "
                                    f"{untrusted} names dropped (untrusted source), {old} trigger events older than "
-                                   f"{TRIGGER_MAX_AGE_YEARS} years dropped, {not_staff} doctor/bed counts dropped as employees"]}
+                                   f"{TRIGGER_MAX_AGE_YEARS} years dropped, {not_staff} doctor/bed counts dropped as employees, "
+                                   f"{weak} place facts dropped (quote does not name the place)"]}
 
     def derive_from_sources(s: ResearchState, kept: list[dict]) -> list[dict]:
         """Rule step: if a source sentence about the company names an ICP value (e.g. 'hospital', 'UAE'),
@@ -371,9 +434,11 @@ def build_graph(tools: ResearchTools):
                 for sentence in re.split(r"(?<=[.!?])\s+", d["text"]):
                     low = " " + sentence.lower() + " "
                     for v in hint["values"]:
-                        if re.search(r"\b" + re.escape(v.lower()) + r"s?\b", low):
+                        m = re.search(r"\b" + re.escape(v.lower()) + r"s?\b", low)
+                        if m:
                             found = {"field": field, "value": hint.get("canonical", {}).get(v, v),
-                                     "quote": sentence.strip()[:300], "source_url": d["url"], "event_type": None}
+                                     "quote": window(sentence, max(0, m.start() - 1)), "source_url": d["url"],
+                                     "event_type": None}
                             break
                     if found:
                         break

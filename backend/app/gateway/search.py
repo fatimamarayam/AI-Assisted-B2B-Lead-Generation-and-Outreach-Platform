@@ -5,7 +5,7 @@ SearchUnavailable so the agent can log the real reason instead of silently findi
 """
 import time
 
-from app.gateway.web import is_blocked
+from app.gateway.web import is_blocked, repair_text
 
 RETRY_PAUSE_S = 5
 
@@ -33,12 +33,12 @@ def _call(kind: str, query: str, max_results: int) -> list[dict]:
 
 def web_search(query: str, max_results: int = 8) -> list[dict]:
     hits = _call("text", query, max_results)
-    return [{"title": h.get("title", ""), "url": h.get("href", ""), "snippet": h.get("body", "")}
+    return [{"title": repair_text(h.get("title", "")), "url": h.get("href", ""), "snippet": repair_text(h.get("body", ""))}
             for h in hits if str(h.get("href", "")).startswith("http") and not is_blocked(h["href"])]
 
 
 def news_search(query: str, max_results: int = 5) -> list[dict]:
     hits = _call("news", query, max_results)
-    return [{"title": h.get("title", ""), "url": h.get("url", ""), "snippet": h.get("body", ""),
+    return [{"title": repair_text(h.get("title", "")), "url": h.get("url", ""), "snippet": repair_text(h.get("body", "")),
              "date": h.get("date", "")} for h in hits
             if str(h.get("url", "")).startswith("http") and not is_blocked(h["url"])]

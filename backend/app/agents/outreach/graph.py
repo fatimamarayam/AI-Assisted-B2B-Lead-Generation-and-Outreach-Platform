@@ -65,6 +65,29 @@ def _seller_texts(seller: dict) -> list[str]:
     return parts
 
 
+# Facts that say something specific about the prospect, best hook first. City and country are true but they
+# do not make an email personal (lab PC test, Dec 10: the only "evidence" for a need was the city).
+HOOK_ORDER = ["trigger_event", "need_signal", "tech_signal", "key_services", "description", "locations_count",
+              "employees", "sub_industry", "ownership", "founded_year", "industry"]
+WEAK_EVIDENCE = {"city", "country", "generic_contact", "decision_maker", "revenue_usd"}
+
+
+def best_hook(facts: list[dict], needs: list[dict]) -> dict | None:
+    """The fact the email should mention: the evidence of the first need when it is specific, else the best hook."""
+    by_id = {f["id"]: f for f in facts}
+    for n in needs:
+        f = by_id.get(n.get("evidence_fact_id"))
+        if f and f["field"] not in WEAK_EVIDENCE:
+            return f
+    ranked = [f for f in facts if f["field"] in HOOK_ORDER]
+    ranked.sort(key=lambda f: HOOK_ORDER.index(f["field"]))
+    return ranked[0] if ranked else None
+
+
+def uses_specific_fact(facts: list[dict], text: str) -> bool:
+    return any(f["field"] not in WEAK_EVIDENCE and fact_appears(f, text) for f in facts)
+
+
 def greeting_for(lead: dict) -> str:
     names = [f["value"] for f in lead.get("facts", []) if f["field"] == "decision_maker"]
     return f"Dear {names[0].split(' - ')[0].strip()}," if names else f"Dear {lead.get('name', '')} team,"
@@ -85,10 +108,12 @@ def build_graph(tools: OutreachTools, checkpointer=None):
         fact_ids = {f["id"] for f in s["lead"].get("facts", [])}
         kept: list[dict] = []
         for _ in range(1 + NEEDS_RETRIES):  # small models sometimes return no need or a wrong id (run #5)
-            kept = [n.model_dump() for n in tools.analyse(s["lead"], s["seller"]) if n.evidence_fact_id in fact_ids][:2]
+            kept = [n.model_dump() for n in tools.analyse(s["lead"], s["seller"]) if n.evidence_fact_id in fact_ids]
             if kept or not fact_ids:
                 break
-        return {"needs": kept}
+        field_of = {f["id"]: f["field"] for f in s["lead"].get("facts", [])}
+        kept.sort(key=lambda n: field_of.get(n["evidence_fact_id"]) in WEAK_EVIDENCE)  # specific evidence first
+        return {"needs": kept[:2]}
 
     def write_draft(s: DraftState) -> DraftState:
         instruction = s.get("instruction", "")
@@ -99,6 +124,10 @@ def build_graph(tools: OutreachTools, checkpointer=None):
                        "one sentence on a researched fact, how the seller's service helps, and a call to action.")
             else:
                 style = check_style(d.subject, d.body, s["lead"].get("name", ""))  # D-18
+                hook = best_hook(s["lead"].get("facts", []), s.get("needs", []))
+                if hook and not uses_specific_fact(s["lead"].get("facts", []), d.subject + " " + d.body):
+                    style.append(f"The email is generic. Mention this researched fact in one sentence: "
+                                 f"\"{hook['value']}\".")
                 if not style:
                     break
                 fix = "Fix these problems in your last answer: " + " ".join(style)

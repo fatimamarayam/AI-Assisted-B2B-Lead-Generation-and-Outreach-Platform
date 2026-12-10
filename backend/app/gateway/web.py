@@ -4,6 +4,7 @@
 - robots.txt is checked before fetching a page.
 - At most 1 request per second per domain.
 """
+import re
 import threading
 import time
 import urllib.robotparser
@@ -79,4 +80,42 @@ def fetch_text(url: str) -> str | None:
             raise SiteRefused(f"{host_of(url)} refused automated access (HTTP {r.status_code})")
         if r.status_code != 200 or "html" not in r.headers.get("content-type", ""):
             return None
-        return trafilatura.extract(r.text, include_comments=False, include_tables=True) or None
+        text = trafilatura.extract(decode_html(r), include_comments=False, include_tables=True)
+        return repair_text(text) if text else None
+
+
+_CONT = "[\u0080-\u00bf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013\u2014\u2018-\u201e\u2020-\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]"
+_MOJIBAKE = re.compile("[\u00c2-\u00f4]" + _CONT + "{1,3}")
+
+
+def _to_bytes(t: str) -> bytes:
+    out = bytearray()
+    for ch in t:
+        try:
+            out += ch.encode("cp1252")
+        except UnicodeEncodeError:
+            out += ch.encode("latin-1")  # C1 controls such as \x80 that cp1252 leaves undefined
+    return bytes(out)
+
+
+def repair_text(text: str) -> str:
+    """Undo UTF-8 that was read as Windows-1252/Latin-1 ("group\u00e2\u0080\u0099s" -> "group\u2019s")
+    (lab PC test, Dec 10). Only runs that decode to valid UTF-8 are changed."""
+    if not text:
+        return text
+    def fix(m: re.Match) -> str:
+        try:
+            return _to_bytes(m.group(0)).decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            return m.group(0)
+    return _MOJIBAKE.sub(fix, text)
+
+
+def decode_html(r: httpx.Response) -> str:
+    """Pages that send no charset header were decoded as Latin-1; most sites are UTF-8."""
+    if "charset" in r.headers.get("content-type", "").lower():
+        return r.text
+    try:
+        return r.content.decode("utf-8")
+    except UnicodeDecodeError:
+        return r.text
