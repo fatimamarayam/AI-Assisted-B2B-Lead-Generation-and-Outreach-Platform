@@ -167,6 +167,25 @@ def employee_number(value: str) -> str | None:
     return str(n) if n else None
 
 
+_NOT_PEOPLE_UNIT = re.compile(r"^\s*(?:%|°|percent|degrees?|celsius|years?|months?|days?|hours?|minutes?|km|kilomet\w*|miles?|"
+                              r"sq|square|beds?|rooms?|floors?|storeys?|aed|usd|dhs|dirhams?|dollars?|million|billion)\b", re.I)
+_STAFF_NEAR = re.compile(r"^\s*\+?\s*(?:\w+\s+){0,2}?(employ\w*|staff|workforce|personnel|people|team members|headcount|"
+                         r"workers|caregivers|professionals)\b", re.I)
+
+
+def number_is_staff(n: str, quote: str) -> bool:
+    """The number must be followed (within 3 words) by a staff word in the quote, and not by a unit:
+    "temperatures above 40 degrees" is not a staff count (lab PC run on 4.15)."""
+    pattern = r"(?<![\d,.])" + r"[,.]?".join(n) + r"(?!\d)"  # "1200" also matches "1,200"
+    for m in re.finditer(pattern, quote):
+        rest = quote[m.end():]
+        if _NOT_PEOPLE_UNIT.match(rest):
+            continue
+        if _STAFF_NEAR.match(rest):
+            return True
+    return False
+
+
 def plausible_employees(value: str, quote: str) -> bool:
     if _NOT_STAFF.search(value):
         return False
@@ -175,6 +194,10 @@ def plausible_employees(value: str, quote: str) -> bool:
         return False
     if int(n) < 50 and not _STAFF_WORDS.search(value):  # "28" was a clinic count (evaluation #2)
         return False
+    if _NOT_PEOPLE_UNIT.match(value[len(re.match(r"[^\d]*[\d,.]+", value).group(0)):] if re.match(r"[^\d]*[\d,.]+", value) else ""):
+        return False
+    if quote and not number_is_staff(n, quote) and not _STAFF_WORDS.search(value):
+        return False  # the quote must tie the number to people, not to degrees, beds or years
     return bool(_STAFF_WORDS.search(value) or (_STAFF_WORDS.search(quote) and not _NOT_STAFF.search(quote)))
 
 

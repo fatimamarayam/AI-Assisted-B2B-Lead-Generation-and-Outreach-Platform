@@ -388,3 +388,13 @@ def test_l7_free_text_signals_match_icp_labels():
     assert not signal_matches("Hiring nurses", "Hiring IT")
     attr = _attr("tech_signals")
     assert match(attr, ["We launched telemedicine services", "New wing opened"]) == 0.5
+
+
+def test_l8_temperature_is_not_a_staff_count():
+    from app.agents.research.graph import employees_from, plausible_employees
+    hot = "In summer temperatures above 40 degrees, people should drink water and our staff can help."
+    assert not plausible_employees("40", hot)
+    assert employees_from("RAK Hospital", [{"url": "https://rakhospital.com/news", "text": "RAK Hospital news. " + hot}],
+                          "rakhospital.com") is None
+    assert plausible_employees("1,200 staff", "Our team of over 1,200 staff serves patients.")
+    assert plausible_employees("7519", "The group has 7,519 employees across the UAE.")
