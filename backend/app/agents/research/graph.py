@@ -245,6 +245,50 @@ def window(sentence: str, at: int, limit: int = 300) -> str:
     return piece.strip()
 
 
+# --- Technology signals from the company's own site (lab PC run, Dec 10: none were ever found) ---------------
+_TECH = re.compile(r"\b(telemedicine|telehealth|tele-consultation|teleconsultation|mobile app|patient portal|"
+                   r"online (?:appointment|booking|consultation)s?|electronic (?:medical|health) records?|EMR|EHR|"
+                   r"digital transformation|artificial intelligence|AI-powered|robotic surgery|smart hospital|paperless|"
+                   r"cloud-based|e-?pharmacy)\b", re.I)
+
+
+def tech_signals_from(docs: list[dict], domain: str | None, limit: int = 2) -> list[dict]:
+    """Rule step: sentences on the company's own website that name a digital service become cited signals."""
+    out, seen = [], set()
+    for d in docs:
+        if not same_site(d["url"], domain):
+            continue
+        for sentence in re.split(r"(?<=[.!?])\s+", d["text"]):
+            m = _TECH.search(sentence)
+            if not m or m.group(1).lower() in seen or len(sentence) < 20:
+                continue
+            seen.add(m.group(1).lower())
+            out.append({"field": "tech_signal", "value": window(sentence, m.start(), 120),
+                        "quote": window(sentence, m.start()), "source_url": d["url"], "event_type": None})
+            if len(out) >= limit:
+                return out
+    return out
+
+
+_STAFF_COUNT = re.compile(r"(?:over|more than|nearly|about|around|approximately|some)?\s*\d[\d,.]*\s*(?:\+|k|thousand)?\s*"
+                          r"(?:\w+\s+){0,2}(?:employees|staff|staff members|team members|people|workforce|caregivers|"
+                          r"healthcare professionals)\b", re.I)
+
+
+def employees_from(company: str, docs: list[dict], domain: str | None) -> dict | None:
+    """Rule step: "a team of over 1,200 staff" on the company's site (or a page about it) becomes a cited count."""
+    for d in docs:
+        if not (same_site(d["url"], domain) or is_relevant(company, d["text"])):
+            continue
+        for sentence in re.split(r"(?<=[.!?])\s+", d["text"]):
+            for m in _STAFF_COUNT.finditer(sentence):
+                value = m.group(0).strip()
+                if plausible_employees(value, sentence) and int(employee_number(value)) >= 20:
+                    return {"field": "employees", "value": employee_number(value), "quote": window(sentence, m.start()),
+                            "source_url": d["url"], "event_type": None}
+    return None
+
+
 def corroborated(value: str, docs: list[dict]) -> bool:
     """A name from an ordinary website is accepted when at least two different websites name the same person
     (evaluation #1: the real CEOs were dropped because they appeared only on non-official sites)."""
@@ -411,6 +455,11 @@ def build_graph(tools: ResearchTools):
                     continue
             kept.append(f)
         kept += derive_from_sources(s, kept)
+        if not any(f["field"] == "employees" for f in kept):
+            staff = employees_from(s["company"], s["docs"], s.get("domain"))
+            kept += [staff] if staff else []
+        if not any(f["field"] == "tech_signal" for f in kept):
+            kept += tech_signals_from(s["docs"], s.get("domain"))
         return {"facts": kept, "dropped": dropped + untrusted + weak,
                 "log": s["log"] + [f"{len(kept)} facts kept, {dropped} dropped (quote not in source), "
                                    f"{untrusted} names dropped (untrusted source), {old} trigger events older than "

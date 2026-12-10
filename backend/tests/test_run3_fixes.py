@@ -364,3 +364,27 @@ def test_l5_fact_label_is_not_a_need():
     assert not real_need("[F3]")
     assert not real_need("Fact 2")
     assert real_need("Connect patient data across the group's hospitals")
+
+
+# --- Sprint 4.15: size and technology signals were never found, so every lead stayed Cold -------------------
+
+def test_l6_site_sentences_give_staff_count_and_tech_signal():
+    from app.agents.research.graph import employees_from, tech_signals_from
+    docs = [{"url": "https://rakhospital.com/about", "text": "RAK Hospital has 300 doctors and 450 beds. "
+             "Our team of over 1,200 staff serves patients. We launched telemedicine services across the UAE."},
+            {"url": "https://other.example/x", "text": "Some clinic offers a mobile app for bookings."}]
+    staff = employees_from("RAK Hospital", docs, "rakhospital.com")
+    assert staff["value"] == "1200" and "1,200 staff" in staff["quote"]
+    sig = tech_signals_from(docs, "rakhospital.com")
+    assert len(sig) == 1 and "telemedicine" in sig[0]["value"]           # only the company's own site
+    assert employees_from("RAK Hospital", [docs[0] | {"text": "We have 300 doctors."}], "rakhospital.com") is None
+
+
+def test_l7_free_text_signals_match_icp_labels():
+    from app.modules.scoring.engine import match, signal_matches
+    assert signal_matches("We launched telemedicine services", "Digital transformation")
+    assert signal_matches("New 150-bed wing opened in 2026", "New facility")
+    assert signal_matches("Hiring software developers for the HIS team", "Hiring IT")
+    assert not signal_matches("Hiring nurses", "Hiring IT")
+    attr = _attr("tech_signals")
+    assert match(attr, ["We launched telemedicine services", "New wing opened"]) == 0.5

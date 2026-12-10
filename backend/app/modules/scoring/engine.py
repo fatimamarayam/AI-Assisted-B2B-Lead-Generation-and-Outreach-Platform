@@ -106,6 +106,34 @@ def _categorical(value: Any, values: list, related: list) -> float:
     return 0.0
 
 
+# Researched signals are free text ("Launched telemedicine services in 2025"), ICP signals are labels
+# ("Digital transformation"). These words link the two (lab PC run, Dec 10: tech signals never matched).
+SIGNAL_WORDS = {
+    "digital transformation": r"digital|telemedicine|telehealth|mobile app|\bapp\b|online (booking|appointment|portal)|"
+                              r"patient portal|e-?health|electronic (medical|health) record|\bemr\b|\behr\b|"
+                              r"artificial intelligence|\bai\b|automation|cloud|smart hospital|paperless",
+    "new facility": r"new (facility|hospital|wing|branch|clinic|centre|center|building|campus)|opened|opening|"
+                    r"inaugurat|expansion|expand|launch(ed)? (a|its|the) new",
+    "hiring it": r"hiring|recruit|vacanc|job opening",
+    "legacy his": r"legacy|outdated|paper-based|manual process|replac\w* (its|the) (his|system)|old system",
+    "cloud migration": r"cloud|aws|azure|google cloud|migrat",
+}
+
+
+def signal_matches(have: str, want: str) -> bool:
+    """True when a researched signal is evidence for an ICP signal label."""
+    h, w = _norm(have), _norm(want)
+    if h == w or w in h:
+        return True
+    if w == "hiring it":
+        return bool(re.search(SIGNAL_WORDS[w], h)) and bool(re.search(r"\bit\b|software|developer|engineer|digital|data", h))
+    pattern = SIGNAL_WORDS.get(w)
+    if pattern:
+        return bool(re.search(pattern, h))
+    words = [x for x in re.findall(r"[a-z0-9]+", w) if len(x) > 2]
+    return bool(words) and all(x in h for x in words)
+
+
 def match(attr: Attribute, value: Any) -> float | None:
     """Return m in [0, 1], or None when the lead has no value for this field."""
     if value is None or value == "" or value == []:
@@ -136,9 +164,9 @@ def match(attr: Attribute, value: Any) -> float | None:
     if attr.kind == "set":
         if not attr.values:
             return 0.0
-        have = {_norm(x) for x in (value if isinstance(value, list) else [value])}
-        want = {_norm(x) for x in attr.values}
-        return len(have & want) / len(want)
+        have = [str(x) for x in (value if isinstance(value, list) else [value])]
+        hit = [w for w in attr.values if any(signal_matches(h, w) for h in have)]
+        return len(hit) / len(attr.values)
     raise ValueError(f"Unknown attribute kind: {attr.kind}")
 
 

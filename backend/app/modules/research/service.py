@@ -35,7 +35,7 @@ def apply_facts_to_company(c: Company, facts: list[Fact]) -> None:
                     filled.append(col)
                 elif f.origin == "user" and col in filled:
                     filled.remove(col)
-        elif f.field == "tech_signal" and f.value not in signals:
+        elif f.field in ("tech_signal", "trigger_event") and f.value not in signals:  # an opening is a signal too
             signals.append(f.value)
     c.tech_signals = signals
     c.agent_fields = filled
@@ -60,6 +60,10 @@ def clear_agent_values(c: Company, old_agent_facts: list[Fact], new_fields: set[
     for col in cols:
         setattr(c, col, "" if col == "description" else None)
     c.agent_fields = [x for x in (c.agent_fields or []) if x not in cols]
+    sig = {"tech_signal", "trigger_event"} & set(new_fields if new_fields is not None else {"tech_signal", "trigger_event"})
+    old = {f.value for f in old_agent_facts if f.field in sig}
+    if old:  # signals from the earlier run are replaced by the new run's signals
+        c.tech_signals = [x for x in (c.tech_signals or []) if x not in old]
 
 
 def research_one(db, workspace_id: str, company: Company, tools: ResearchTools) -> None:
