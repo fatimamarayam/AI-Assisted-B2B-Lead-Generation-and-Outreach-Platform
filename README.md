@@ -62,7 +62,9 @@ backend/app/core/        config, database, security, errors, tenant repository
 backend/app/modules/     auth, icp, leads, scoring  (one folder per module)
 backend/alembic/         database migrations
 backend/tests/           pytest tests
-frontend/src/            React pages and components
+frontend/src/            React pages and components (components/ui.jsx: shared UI kit; components/live.jsx: live jobs and auto-refresh)
+scripts/                 helper scripts (fetch-ollama-model.ps1)
+start-leadora.ps1        one-command start on Windows without Docker
 docker-compose.yml       db (Postgres + pgvector), api, web
 ```
 
@@ -71,6 +73,55 @@ docker-compose.yml       db (Postgres + pgvector), api, web
 Install Ollama on the PC, then run `ollama pull qwen2.5:7b` (or `qwen2.5:3b` on the laptop).
 Set `MODEL_EXTRACT=qwen2.5:3b` in `.env` to use the smaller model. Without Ollama, research jobs
 finish with status Failed and the error "LLM not reachable"; everything else still works.
+
+## Lab PC notes (Windows, no Docker)
+
+Tested on the Namal lab PC: Intel i5-12400, 16 GB RAM, NVIDIA GTX 1050 Ti (4 GB), Python 3.11, Node 26 LTS.
+
+**Start everything with one command** (after the setup in "Run without Docker"):
+
+```
+powershell -ExecutionPolicy Bypass -File .\start-leadora.ps1
+```
+
+It starts Ollama if needed, runs the migrations, opens the backend and the frontend in their own windows,
+and opens http://localhost:5173 when both are up.
+
+**GPU: use Vulkan on older NVIDIA drivers.** With driver 560.94 the CUDA build in Ollama 0.40 crashes
+("the provided PTX was compiled with an unsupported toolchain"). Either update the NVIDIA driver, or set
+these two user environment variables and restart Ollama:
+
+```
+[Environment]::SetEnvironmentVariable('OLLAMA_VULKAN','1','User')
+[Environment]::SetEnvironmentVariable('CUDA_VISIBLE_DEVICES','-1','User')
+```
+
+`ollama ps` should then show `100% GPU` for qwen2.5:3b. qwen2.5:7b needs 5.4 GB, so on a 4 GB card it
+runs about half on the CPU.
+
+**If `ollama pull` fails with "EOF"** (the campus network cuts off big downloads), download the model in
+small pieces instead. Re-running resumes where it stopped:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\fetch-ollama-model.ps1 -Name qwen2.5 -Tag 7b
+```
+
+**Measured on this PC** (RAK Hospital, one lead, Sprint 4.16):
+
+| Model | Research | Email draft | Runs on |
+|---|---|---|---|
+| qwen2.5:3b | about 100 s | about 14 s | 100% GPU |
+| qwen2.5:7b | about 170 s | 25 to 40 s | 52% CPU / 48% GPU |
+
+7B finds more facts and writes more honest emails; use it for the demo and the evaluation, and 3b for quick tests.
+
+**Pushing to GitHub from the lab network:** the browser sign-in returns a GitHub error 500 here. Use a
+personal access token instead (github.com/settings/tokens, classic, "repo" scope) and paste it yourself at the
+`Token:` prompt of:
+
+```
+git -c credential.gitHubAuthModes=pat -c credential.guiPrompt=false push origin main
+```
 
 ## Sending email safely while testing
 

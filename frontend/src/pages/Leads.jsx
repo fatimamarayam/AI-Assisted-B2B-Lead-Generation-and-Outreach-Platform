@@ -11,6 +11,46 @@ const FIELDS = [
   ['city', 'City', 'e.g. Ras Al Khaimah'], ['employees', 'Employees', 'e.g. 500'], ['ownership', 'Ownership', 'e.g. Private'],
 ]
 
+const FACT_FIELDS = [['employees', 'Employees'], ['city', 'City'], ['country', 'Country'], ['industry', 'Industry'],
+  ['sub_industry', 'Sub-industry'], ['ownership', 'Ownership'], ['founded_year', 'Founded year'], ['tech_signal', 'Technology signal'],
+  ['decision_maker', 'Decision maker'], ['trigger_event', 'Trigger event']]
+
+// FR-M05-07: a person can correct or add a fact; it is marked "entered by you" and wins over the agent's value.
+function ManualFact({ leadId, onSaved }) {
+  const toast = useToast()
+  const [open, setOpen] = useState(false)
+  const [f, setF] = useState({ field: 'employees', value: '', source_url: '' })
+  const [saving, setSaving] = useState(false)
+  async function save(e) {
+    e.preventDefault(); setSaving(true)
+    try {
+      await api(`/leads/${leadId}/facts`, { method: 'POST', body: f })
+      toast('Fact saved. It overrides the AI value, and the score is updated.')
+      setF({ field: 'employees', value: '', source_url: '' }); setOpen(false); onSaved()
+    } catch (err) { toast(err.message, 'error') } finally { setSaving(false) }
+  }
+  if (!open) return <button className="btn-ghost w-full" onClick={() => setOpen(true)}>Correct or add a fact</button>
+  return (
+    <form onSubmit={save} className="space-y-3 rounded-md border border-slate/15 bg-mist/40 p-4" aria-label="Correct or add a fact">
+      <h3 className="font-semibold">Correct or add a fact</h3>
+      <p className="hint -mt-2">Your value is marked "entered by you" and is used instead of the AI's value.</p>
+      <label className="label">Field
+        <select className="input mt-1" value={f.field} onChange={(e) => setF({ ...f, field: e.target.value })}>
+          {FACT_FIELDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select></label>
+      <label className="label">Value<span className="text-red-700"> *</span>
+        <input className="input mt-1" required value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })}
+          type={['employees', 'founded_year'].includes(f.field) ? 'number' : 'text'} autoFocus /></label>
+      <label className="label">Where you found it<span className="text-red-700"> *</span>
+        <input className="input mt-1" required placeholder="a link, or e.g. phone call 10 Dec" value={f.source_url} onChange={(e) => setF({ ...f, source_url: e.target.value })} /></label>
+      <div className="flex gap-2">
+        <button className="btn" disabled={saving}>{saving && <Spinner />}Save fact</button>
+        <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </form>
+  )
+}
+
 export default function Leads() {
   const toast = useToast()
   const dialog = useDialog()
@@ -219,6 +259,11 @@ export default function Leads() {
                   </ul>
                 )}
             </section>
+            <ManualFact leadId={detail.id} onSaved={async () => {
+              setFacts(await api(`/leads/${detail.id}/facts`).catch(() => []))
+              api(`/leads/${detail.id}/score?icp_id=${icpId}`).then((s) => setScores((p) => ({ ...p, [detail.id]: s }))).catch(() => {})
+              load()
+            }} />
           </div>
         </Drawer>
       )}

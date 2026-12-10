@@ -95,6 +95,13 @@ function JobTray({ jobs, onDismiss }) {
               {!live && <button className="text-slate hover:text-teal" onClick={() => onDismiss(j.id)} aria-label="Dismiss">✕</button>}
             </div>
             <Bar value={live ? Math.max(pct, 5) : 100} className={j.status === 'Failed' ? 'bg-red-400' : live ? 'animate-pulse bg-teal' : 'bg-teal'} />
+            {!live && j.failed > 0 && (
+              <ul className="space-y-1 text-xs text-red-700">
+                {Object.values(j.items || {}).filter((m) => String(m).startsWith('Failed')).slice(0, 3).map((m, i) => (
+                  <li key={i}>{String(m).replace(/^Failed:\s*/, '').slice(0, 140)}</li>
+                ))}
+              </ul>
+            )}
             <div className="flex justify-between text-xs text-slate">
               <span>{j.done} of {j.total} done{j.failed ? ` · ${j.failed} failed` : ''}</span>
               {live ? <span>Runs in the background; you can keep working.</span>
