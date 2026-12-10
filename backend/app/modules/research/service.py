@@ -45,18 +45,21 @@ def _col(field: str) -> str | None:
     return COLUMN_FIELDS.get(field) or (field if field in ("employees", "revenue_usd") else None)
 
 
-def clear_agent_values(c: Company, old_agent_facts: list[Fact]) -> None:
+def clear_agent_values(c: Company, old_agent_facts: list[Fact], new_fields: set[str] | None = None) -> None:
     """Empty the columns that an earlier agent run filled, so the new run's facts replace them (D-19, D-25).
     The lead remembers those columns in agent_fields. For a lead researched before Sprint 4.9 (agent_fields
     is None) every column that an earlier agent fact covered is treated as agent-filled. A value the user
-    typed later is never touched, because a user fact removes the column from agent_fields."""
+    typed later is never touched, because a user fact removes the column from agent_fields.
+    new_fields: only columns the new run found again are cleared; the rest keep the earlier value (D-27)."""
     if c.agent_fields is None:
         cols = {_col(f.field) for f in old_agent_facts} - {None}
     else:
         cols = set(c.agent_fields)
+    if new_fields is not None:
+        cols &= {_col(f) for f in new_fields} - {None}
     for col in cols:
         setattr(c, col, "" if col == "description" else None)
-    c.agent_fields = []
+    c.agent_fields = [x for x in (c.agent_fields or []) if x not in cols]
 
 
 def research_one(db, workspace_id: str, company: Company, tools: ResearchTools) -> None:
@@ -67,10 +70,18 @@ def research_one(db, workspace_id: str, company: Company, tools: ResearchTools) 
 
     result = run_research(company.name, company.domain, tools, hints_from_icp(default_icp(db, workspace_id)))
     new_facts = result.get("facts", [])
-    if new_facts:  # replace earlier agent facts only when this run found something; user facts always stay
+    if new_facts:
+        # A field the new run found again replaces the earlier agent facts for that field. A field it did not
+        # find keeps its earlier cited facts, because free search returns different results each time (D-27).
+        # User facts always stay.
+        new_fields = {f["field"] for f in new_facts}
         old = list(db.scalars(select(Fact).where(Fact.company_id == company.id, Fact.origin == "agent")))
-        clear_agent_values(company, old)
-        db.execute(delete(Fact).where(Fact.company_id == company.id, Fact.origin == "agent"))
+        clear_agent_values(company, old, new_fields)
+        db.execute(delete(Fact).where(Fact.company_id == company.id, Fact.origin == "agent",
+                                      Fact.field.in_(new_fields)))
+        kept = sorted({f.field for f in old} - new_fields)
+        if kept:
+            result.setdefault("log", []).append("kept earlier facts for: " + ", ".join(kept))
     else:
         result.setdefault("log", []).append("no new facts: earlier facts kept")
     for f in new_facts:

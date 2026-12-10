@@ -216,3 +216,15 @@ def test_d25_agent_filled_columns_are_remembered_and_replaced():
     assert c.employees == 800 and "employees" not in c.agent_fields
     clear_agent_values(c, [])
     assert c.employees == 800
+
+
+def test_d27_field_not_found_again_keeps_earlier_value():
+    from types import SimpleNamespace as F
+    from app.modules.leads.models import Company
+    from app.modules.research.service import clear_agent_values
+    c = Company(name="RAK Hospital", employees=791, industry="Hospitals", tech_signals=[],
+                agent_fields=["employees", "industry"])
+    old = [F(field="employees", value="791", origin="agent"), F(field="industry", value="Hospitals", origin="agent")]
+    clear_agent_values(c, old, {"industry", "city"})  # run #9 found industry again but no employee count
+    assert c.employees == 791 and c.industry is None
+    assert c.agent_fields == ["employees"]
