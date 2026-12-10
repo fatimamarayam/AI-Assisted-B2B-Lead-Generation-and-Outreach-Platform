@@ -24,7 +24,8 @@ from app.agents.research.schema import ExtractedFact, Extraction
 MAX_FETCHES = 12  # SDD 3.2 limits
 MAX_SEARCHES = 5
 BUDGET_S = 90
-SITE_PAGES = ["", "about", "about-us", "who-we-are", "services", "contact", "contact-us", "careers", "news"]
+SITE_PAGES = ["", "about", "about-us", "leadership", "our-leadership", "management", "board-of-directors",
+              "who-we-are", "contact", "contact-us", "careers", "news"]  # leadership pages name the CEO (eval #1)
 MAX_CHARS_PER_SOURCE = 2500
 MAX_TOTAL_CHARS = 20000  # about 5k tokens, fits the 8k context with the prompt and answer
 TRIGGER_MAX_AGE_YEARS = 2  # trigger events must be recent (last ~24 months)
@@ -115,23 +116,85 @@ def _norm(t: str) -> str:
     return re.sub(r"\s+", " ", t).strip().lower()
 
 
+# --- Right company (evaluation #1: "Prime Healthcare Group" became the US Prime Healthcare) ----------------
+OTHER_PLACES = ["united states", "usa", "u.s.", "america", "american", "california", "texas", "new york", "florida",
+                "united kingdom", "uk", "england", "london", "india", "indian", "canada", "australia", "egypt",
+                "saudi arabia", "ksa", "qatar", "kuwait", "oman", "bahrain", "pakistan", "jordan", "lebanon",
+                "germany", "france", "singapore", "malaysia", "philippines", "nigeria", "kenya", "south africa"]
+
+
+def target_places(hints: list[dict]) -> list[str]:
+    """Countries and cities the ICP looks for, e.g. ['united arab emirates', 'uae', 'dubai', ...]."""
+    return [v.lower() for h in hints if h["field"] in ("country", "city") for v in h["values"]]
+
+
+def _mentions_place(text: str, place: str) -> bool:
+    return re.search(r"(?<![a-z])" + re.escape(place) + r"(?![a-z])", text) is not None
+
+
+def wrong_place(text: str, targets: list[str]) -> bool:
+    """True when a source talks about another country and never about the ICP's places."""
+    if not targets:
+        return False
+    low = text.lower()
+    if any(_mentions_place(low, t) for t in targets):
+        return False
+    return any(_mentions_place(low, p) for p in OTHER_PLACES if p not in targets)
+
+
+# --- Employees (evaluation #1: doctor and bed counts were reported as employees) -------------------------
+_STAFF_WORDS = re.compile(r"\b(employ\w*|staff|workforce|personnel|people|team members|headcount|workers|"
+                          r"caregivers|professionals)\b", re.I)
+_NOT_STAFF = re.compile(r"\d[\d,.+]*\s*(?:\w+\s+){0,2}(doctors?|physicians?|consultants?|specialists?|nurses?|beds?|"
+                        r"facilities|clinics|hospitals|branches|centres|centers|locations|patients|visits)\b", re.I)
+
+
+def plausible_employees(value: str, quote: str) -> bool:
+    if _NOT_STAFF.search(value):
+        return False
+    return bool(_STAFF_WORDS.search(value) or (_STAFF_WORDS.search(quote) and not _NOT_STAFF.search(quote)))
+
+
+def clean_value(field: str, value: str) -> str:
+    v = value.strip()
+    if v.startswith("[") and v.endswith("]"):  # "[2,047, 2,119, 2,132]": the model returned a list
+        v = v[1:-1].split(", ")[0].strip(" '\"")
+    return v
+
+
 def too_old(text: str) -> bool:
     """True when every year in the text is more than TRIGGER_MAX_AGE_YEARS ago (D-23)."""
     years = [int(y) for y in re.findall(r"\b(19\d\d|20\d\d)\b", text)]
     return bool(years) and max(years) < date.today().year - TRIGGER_MAX_AGE_YEARS
 
 
+def corroborated(value: str, docs: list[dict]) -> bool:
+    """A name from an ordinary website is accepted when at least two different websites name the same person
+    (evaluation #1: the real CEOs were dropped because they appeared only on non-official sites)."""
+    name = value.split(" - ")[0].strip().lower()
+    name = re.sub(r"^(dr|mr|ms|mrs|prof)\.?\s+", "", name)
+    if len(name.split()) < 2:
+        return False
+    hosts = {host(d["url"]) for d in docs if name in re.sub(r"\s+", " ", d["text"].lower())}
+    return len(hosts) >= 2
+
+
 def build_graph(tools: ResearchTools):
     def plan(s: ResearchState) -> ResearchState:
         c = s["company"]
-        return {"queries": [f"{c} CEO", f"{c} number of employees", f"{c} expansion new hospital 2026",
-                            f"{c} revenue"], "docs": [], "log": [], "fetches": 0, "searches": 0}
+        country = next((h["values"][0] for h in s.get("hints", []) if h["field"] == "country" and h["values"]), "")
+        where = f" {country}" if country and not s.get("domain") else ""  # no website: anchor to the ICP country
+        year = date.today().year
+        return {"queries": [f"{c}{where} CEO", f"{c}{where} number of employees", f"{c}{where} expansion {year}",
+                            f"{c}{where} chief executive officer"],
+                "docs": [], "log": [], "fetches": 0, "searches": 0}
 
     def find_website(s: ResearchState) -> ResearchState:
         if s.get("domain"):
             return {"log": s["log"] + [f"website given: {s['domain']}"]}
         try:
-            hits = tools.search(f"{s['company']} official website")
+            country = next((h["values"][0] for h in s.get("hints", []) if h["field"] == "country" and h["values"]), "")
+            hits = tools.search(f"{s['company']} {country} official website".replace("  ", " "))
         except Exception as e:
             return {"domain": None, "searches": s["searches"] + 1, "log": s["log"] + [f"website search: {e}"]}
         tokens = name_tokens(s["company"])
@@ -168,7 +231,12 @@ def build_graph(tools: ResearchTools):
 
     def search_web(s: ResearchState) -> ResearchState:
         docs, searches, log = list(s["docs"]), s["searches"], list(s["log"])
-        queries = [s["company"]] + s["queries"]  # the plain name first: usually the best results
+        # place check only when the website is unknown: then a same-name company abroad is the main risk
+        targets = [] if s.get("domain") else target_places(s.get("hints", []))
+        country = next((h["values"][0] for h in s.get("hints", []) if h["field"] == "country" and h["values"]), "")
+        first = f"{s['company']} {country}" if country and not s.get("domain") else s["company"]
+        queries = [first] + s["queries"]
+        other = 0  # the plain name first: usually the best results
         for q in queries:
             if searches >= MAX_SEARCHES or _over_budget(s):
                 break
@@ -182,6 +250,9 @@ def build_graph(tools: ResearchTools):
             for h in hits[:6]:
                 text = html.unescape(f"{h['title']}. {h.get('snippet', '')}")
                 if h.get("snippet") and (same_site(h["url"], s.get("domain")) or is_relevant(s["company"], text)):
+                    if not same_site(h["url"], s.get("domain")) and wrong_place(text, targets):
+                        other += 1  # same name, another country: a different company
+                        continue
                     docs.append({"url": h["url"], "text": text})
                     kept += 1
             log.append(f"search '{q}': {len(hits)} results, {kept} about this company")
@@ -192,7 +263,7 @@ def build_graph(tools: ResearchTools):
                 kept = 0
                 for h in news[:5]:
                     text = html.unescape(f"{h.get('date', '')} {h['title']}. {h.get('snippet', '')}")
-                    if is_relevant(s["company"], text):
+                    if is_relevant(s["company"], text) and not wrong_place(text, targets):
                         docs.append({"url": h["url"], "text": text})
                         kept += 1
                 log.append(f"news: {len(news)} results, {kept} about this company")
@@ -203,6 +274,8 @@ def build_graph(tools: ResearchTools):
             if d["url"] not in seen:
                 seen.add(d["url"])
                 unique.append(d)
+        if other:
+            log.append(f"{other} results dropped: same name but another country")
         return {"docs": unique, "searches": searches, "log": log + [f"{len(unique)} relevant sources collected"]}
 
     def extract(s: ResearchState) -> ResearchState:
@@ -224,6 +297,7 @@ def build_graph(tools: ResearchTools):
         untrusted = 0
         empty = 0
         old = 0
+        not_staff = 0
         for f in s.get("facts", []):
             if EMPTY_VALUE.match(str(f.get("value", "")).strip()):  # "Not specified" is not a fact (D-15)
                 empty += 1
@@ -232,12 +306,17 @@ def build_graph(tools: ResearchTools):
             if not (text and len(f["quote"]) >= 8 and _norm(f["quote"]) in text):
                 dropped += 1
                 continue
+            f = {**f, "value": clean_value(f["field"], str(f.get("value", "")))}
+            if f["field"] == "employees" and not plausible_employees(f["value"], f["quote"]):
+                not_staff += 1  # "1,732 doctors" is not the number of employees
+                continue
             if f["field"] == "trigger_event" and too_old(f"{f.get('value', '')} {f.get('quote', '')}"):
                 old += 1  # a 2009 lab opening is not a reason to write today (D-23)
                 continue
             if f["field"] == "decision_maker":  # names only from the company's own site or trusted news (C-03)
                 h = host(f["source_url"])
-                if not (same_site(f["source_url"], s.get("domain")) or any(h.endswith(t) for t in TRUSTED_NEWS)):
+                if not (same_site(f["source_url"], s.get("domain")) or any(h.endswith(t) for t in TRUSTED_NEWS)
+                        or corroborated(f["value"], s["docs"])):
                     untrusted += 1
                     continue
             kept.append(f)
@@ -245,7 +324,7 @@ def build_graph(tools: ResearchTools):
         return {"facts": kept, "dropped": dropped + untrusted,
                 "log": s["log"] + [f"{len(kept)} facts kept, {dropped} dropped (quote not in source), "
                                    f"{untrusted} names dropped (untrusted source), {old} trigger events older than "
-                                   f"{TRIGGER_MAX_AGE_YEARS} years dropped"]}
+                                   f"{TRIGGER_MAX_AGE_YEARS} years dropped, {not_staff} doctor/bed counts dropped as employees"]}
 
     def derive_from_sources(s: ResearchState, kept: list[dict]) -> list[dict]:
         """Rule step: if a source sentence about the company names an ICP value (e.g. 'hospital', 'UAE'),

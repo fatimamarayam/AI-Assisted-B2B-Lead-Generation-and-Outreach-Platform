@@ -30,7 +30,9 @@ COUNTRY_ALIASES = {"uae": "united arab emirates", "u.a.e": "united arab emirates
 
 
 def _words(s: str) -> set[str]:
-    return set(re.findall(r"[a-z0-9]+", s.lower()))
+    """Lower-case words, 'health care' = 'healthcare', simple plurals removed ('hospitals' = 'hospital')."""
+    s = re.sub(r"health\s*-?\s*care", "healthcare", s.lower())
+    return {w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w for w in re.findall(r"[a-z0-9]+", s)}
 
 
 def _country(s: str) -> str:

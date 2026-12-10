@@ -228,3 +228,51 @@ def test_d27_field_not_found_again_keeps_earlier_value():
     clear_agent_values(c, old, {"industry", "city"})  # run #9 found industry again but no employee count
     assert c.employees == 791 and c.industry is None
     assert c.agent_fields == ["employees"]
+
+
+# --- Sprint 4.11: fixes from agent evaluation #1 ------------------------------------------------------
+
+def test_e1_same_name_company_in_another_country_is_dropped():
+    from app.agents.research.graph import ResearchTools, run_research, wrong_place
+    hints = [{"field": "country", "values": ["United Arab Emirates", "UAE"]}, {"field": "city", "values": ["Dubai"]}]
+    targets = ["united arab emirates", "uae", "dubai"]
+    assert wrong_place("Prime Healthcare operates 51 hospitals in 14 states across the United States.", targets)
+    assert not wrong_place("Prime Healthcare Group runs medical centres in Dubai.", targets)
+    assert not wrong_place("Prime Healthcare Group expands.", targets)  # no place named: keep
+    queries = []
+
+    def search(q):
+        queries.append(q)
+        return [{"url": "https://us.example/prime", "title": "Prime Healthcare Group",
+                 "snippet": "Prime Healthcare Group is based in California, United States."},
+                {"url": "https://ae.example/prime", "title": "Prime Healthcare Group",
+                 "snippet": "Prime Healthcare Group operates hospitals in Dubai, UAE."}]
+    tools = ResearchTools(search=search, news=lambda q: [], fetch=lambda u: None, extract=lambda c, d: [])
+    r = run_research("Prime Healthcare Group", None, tools, hints)
+    assert all("us.example" not in d["url"] for d in r["docs"])
+    assert any("ae.example" in d["url"] for d in r["docs"])
+    assert "United Arab Emirates" in queries[0]
+
+
+def test_e1_doctor_counts_are_not_employees_and_lists_are_cleaned():
+    from app.agents.research.graph import clean_value, plausible_employees
+    assert not plausible_employees("1,732 Doctors", "Our network has 1,732 doctors.")
+    assert not plausible_employees("Over 150 expert doctors", "Over 150 expert doctors")
+    assert not plausible_employees("114 beds", "a 114-bed hospital")
+    assert plausible_employees("791", "RAK Hospital has 791 employees.")
+    assert plausible_employees("8,000+ staff", "more than 8,000 staff")
+    assert clean_value("employees", "[2,047, 2,119, 2,132]") == "2,047"
+
+
+def test_e1_name_named_by_two_websites_is_accepted():
+    from app.agents.research.graph import corroborated
+    docs = [{"url": "https://a.example/x", "text": "Dr. Raza Siddiqui is the CEO of RAK Hospital."},
+            {"url": "https://b.example/y", "text": "RAK Hospital executive director Raza Siddiqui said..."}]
+    assert corroborated("Dr. Raza Siddiqui - CEO", docs)
+    assert not corroborated("Dr. Raza Siddiqui - CEO", docs[:1])
+    assert not corroborated("Raza", docs)
+
+
+def test_e1_evaluator_health_care_spelling_and_plurals():
+    from evaluation.evaluate import match
+    assert match("industry", "Healthcare - Hospital + clinic group", "Hospitals and Health Care")
