@@ -2,7 +2,9 @@
 import re
 from typing import Callable, Literal
 
-from pydantic import BaseModel, Field
+import math
+
+from pydantic import BaseModel, Field, field_validator
 
 Label = Literal["Interested", "Not now", "Objection", "Referral", "Unsubscribe", "Out of office"]
 LABELS = ["Interested", "Not now", "Objection", "Referral", "Unsubscribe", "Out of office"]
@@ -12,6 +14,21 @@ class Classification(BaseModel):
     label: Label
     confidence: float = Field(ge=0, le=1)
     rationale: str
+
+    @field_validator("confidence", mode="before")
+    @classmethod
+    def _clamp(cls, v):
+        """qwen2.5:3b once answered "confidence": Infinity and the whole reply was lost (lab PC, Dec 11).
+        A bad number must not block the label: 85 means 0.85, Infinity/NaN/garbage fall back to 0.5."""
+        try:
+            x = float(v)
+        except (TypeError, ValueError):
+            return 0.5
+        if math.isnan(x) or math.isinf(x):
+            return 0.5
+        if 1 < x <= 100:
+            x = x / 100
+        return min(max(x, 0.0), 1.0)
 
 
 _RULES = [

@@ -101,6 +101,8 @@ def remove_lead(cid: str, lead_id: str, db: Session = Depends(get_db), user: Cur
 
 # ---------- SMTP settings ----------
 class SmtpIn(BaseModel):
+    # Copy-paste from Mailtrap often adds a space; " b452004f39d6e4" made every login fail (lab PC, Dec 11).
+    model_config = ConfigDict(str_strip_whitespace=True)
     host: str = Field(min_length=1)
     port: int = Field(default=587, ge=1, le=65535)
     username: str = ""
