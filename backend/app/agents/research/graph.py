@@ -253,6 +253,42 @@ PLACE_ALIASES = {"uae": ["uae", "u.a.e", "united arab emirates", "emirates"],
                  "uk": ["uk", "united kingdom"], "united kingdom": ["uk", "united kingdom"]}
 
 
+# A city settles its country (evaluation #3: DISC had city Dubai but no country).
+CITY_COUNTRY = {**{c: "uae" for c in ["dubai", "abu dhabi", "sharjah", "ajman", "al ain", "ras al khaimah",
+                                       "fujairah", "umm al quwain"]},
+                **{c: "saudi arabia" for c in ["riyadh", "jeddah", "dammam", "mecca", "makkah", "medina", "khobar"]},
+                **{c: "pakistan" for c in ["karachi", "lahore", "islamabad", "rawalpindi", "peshawar", "multan",
+                                           "faisalabad", "quetta", "mianwali"]},
+                **{c: "qatar" for c in ["doha"]}, **{c: "oman" for c in ["muscat"]},
+                **{c: "bahrain" for c in ["manama"]}, **{c: "kuwait" for c in ["kuwait city"]}}
+
+
+def country_from_city(city_fact: dict, hints: list[dict]) -> dict | None:
+    """Country fact from a city fact, written the way the ICP writes it ('United Arab Emirates')."""
+    country = CITY_COUNTRY.get(city_fact["value"].strip().lower())
+    if not country:
+        return None
+    value = country.upper() if country == "uae" else country.title()
+    for h in hints:
+        if h["field"] == "country":
+            for v in h["values"]:
+                if v.lower() in PLACE_ALIASES.get(country, [country]) or v.lower() == country:
+                    value = h.get("canonical", {}).get(v, v)
+                    break
+    return {**city_fact, "field": "country", "value": value, "event_type": "derived"}
+
+
+# The company's own name says what it is (evaluation #3: "Aster Clinics" was saved as "Hospital").
+def industry_from_name(company: str, hints: list[dict]) -> str | None:
+    low = " " + company.lower() + " "
+    for h in hints:
+        if h["field"] == "industry":
+            for v in sorted(h["values"], key=len, reverse=True):
+                if re.search(r"\b" + re.escape(v.lower()) + r"s?\b", low):
+                    return v
+    return None
+
+
 def place_words(value: str, hints: list[dict]) -> list[str]:
     """All spellings that prove a place value: the value itself, known aliases, and ICP values with that meaning."""
     v = value.strip().lower()
@@ -536,6 +572,17 @@ def build_graph(tools: ResearchTools):
                     continue
             kept.append(f)
         kept += derive_from_sources(s, kept)
+        if not any(f["field"] == "country" for f in kept):
+            city = next((f for f in kept if f["field"] == "city"), None)
+            derived = country_from_city(city, s.get("hints", [])) if city else None
+            kept += [derived] if derived else []
+        named = industry_from_name(s["company"], s.get("hints", []))
+        ind = next((f for f in kept if f["field"] == "industry"), None)
+        if named and ind and named.lower().rstrip("s") not in ind["value"].lower():
+            q = next((sent for d in s["docs"] for sent in re.split(r"(?<=[.!?])\s+", d["text"])
+                      if s["company"].lower() in sent.lower()), None)
+            if q:
+                kept.insert(kept.index(ind), {**ind, "value": named, "quote": q[:300], "event_type": "derived"})
         if not any(f["field"] == "employees" for f in kept):
             staff = employees_from(s["company"], s["docs"], s.get("domain"))
             kept += [staff] if staff else []

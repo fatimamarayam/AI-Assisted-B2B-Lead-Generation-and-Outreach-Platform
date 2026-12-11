@@ -67,6 +67,13 @@ class FieldScore:
     manual: int = 0
     agent: int = 0
     correct: int = 0
+    both: int = 0  # agent filled AND the manual sheet has a value to check it against
+
+    @property
+    def checked_precision(self) -> float:
+        """Precision over values that can be checked: an 'extra' value (manual cell empty) is not counted
+        as wrong here, because nobody verified it (evaluation #3: 7 such extras)."""
+        return self.correct / self.both if self.both else 0.0
 
     @property
     def precision(self) -> float:
@@ -89,6 +96,7 @@ class Report:
             t.manual += s.manual
             t.agent += s.agent
             t.correct += s.correct
+            t.both += s.both
         return t
 
 
@@ -132,6 +140,7 @@ def evaluate(baseline: list[dict], research, log=print) -> Report:
             s.manual += bool(m)
             s.agent += bool(a)
             s.correct += ok
+            s.both += bool(m and a)
             row[f"{f} (manual)"], row[f"{f} (agent)"] = m, a
             row[f"{f} result"] = "correct" if ok else ("missed" if m and not a else
                                                        "different" if m and a else "extra" if a else "")
@@ -144,9 +153,11 @@ def write_report(rep: Report, path: str) -> None:
     wb = Workbook()
     ws = wb.active
     ws.title = "Summary"
-    ws.append(["Field", "Manual filled", "Agent filled", "Correct", "Precision", "Recall"])
+    ws.append(["Field", "Manual filled", "Agent filled", "Both filled", "Correct", "Precision",
+               "Precision (checkable only)", "Recall"])
     for f, s in list(rep.scores.items()) + [("ALL FIELDS", rep.overall())]:
-        ws.append([f, s.manual, s.agent, s.correct, round(s.precision, 3), round(s.recall, 3)])
+        ws.append([f, s.manual, s.agent, s.both, s.correct, round(s.precision, 3),
+                   round(s.checked_precision, 3), round(s.recall, 3)])
     ws.append([])
     if rep.durations:
         ws.append(["Companies", len(rep.durations)])

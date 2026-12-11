@@ -41,4 +41,4 @@ def test_evaluate_and_report(tmp_path):
     assert rep.rows[0]["city result"] == "different" and rep.rows[1]["employees result"] == "extra"
     out = tmp_path / "r.xlsx"
     write_report(rep, str(out))
-    assert load_workbook(out)["Summary"]["F7"].value == round(3 / 8, 3)
+    assert load_workbook(out)["Summary"]["H7"].value == round(3 / 8, 3)

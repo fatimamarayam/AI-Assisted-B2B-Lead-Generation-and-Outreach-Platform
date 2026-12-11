@@ -216,3 +216,21 @@ def test_eval3_vice_president_is_not_top_and_surname_is_completed():
     assert full_name("Hein - CEO", "Mediclinic Middle East CEO Hein van Eck said") == "Hein van Eck - CEO"
     assert full_name("Hein - CEO", "CEO Hein said today") is None  # a surname alone is dropped
     assert full_name("Dr Haider Al Enzi - CEO", "") == "Dr Haider Al Enzi - CEO"
+
+
+def test_eval3_country_from_city_and_industry_from_name():
+    from app.agents.research.graph import country_from_city, industry_from_name
+    hints = [{"field": "country", "values": ["United Arab Emirates", "UAE"],
+              "canonical": {"United Arab Emirates": "United Arab Emirates", "UAE": "United Arab Emirates"}},
+             {"field": "industry", "values": ["Hospital", "Clinic", "Healthcare"]}]
+    city = {"field": "city", "value": "Dubai", "quote": "Based in Dubai.", "source_url": "u", "event_type": None}
+    assert country_from_city(city, hints)["value"] == "United Arab Emirates"
+    assert country_from_city({**city, "value": "Atlantis"}, hints) is None
+    assert industry_from_name("Aster Clinics", hints) == "Clinic"
+    assert industry_from_name("Mediclinic Middle East", hints) is None  # 'clinic' inside a word does not count
+
+
+def test_eval3_checkable_precision_ignores_extras():
+    from evaluation.evaluate import FieldScore
+    s = FieldScore(manual=5, agent=9, correct=2, both=4)
+    assert round(s.precision, 2) == 0.22 and s.checked_precision == 0.5
