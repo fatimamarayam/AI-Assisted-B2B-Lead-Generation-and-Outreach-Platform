@@ -59,7 +59,13 @@ def score_company(c: Company, icp: Icp, compute_semantic: bool = False) -> Score
     hot, warm = thresholds(c)
     db = object_session(c)
     sem = semantic_score(db, c, icp, compute_semantic) if db is not None else None
-    return score_lead(lead_to_dict(c), [Attribute(**a) for a in icp.attributes],
+    lead = lead_to_dict(c)
+    if db is not None:  # "Healthcare" is vague; the sub-industry ("Tertiary Care Hospital") is often the better match
+        from app.modules.research.models import Fact
+        subs = [f.value for f in db.scalars(select(Fact).where(Fact.company_id == c.id, Fact.field == "sub_industry"))]
+        if subs:
+            lead["industry"] = ", ".join(dict.fromkeys([x for x in [c.industry, *subs] if x]))
+    return score_lead(lead, [Attribute(**a) for a in icp.attributes],
                       [Exclusion(**e) for e in icp.exclusions], semantic_score=sem, hot=hot, warm=warm)
 
 

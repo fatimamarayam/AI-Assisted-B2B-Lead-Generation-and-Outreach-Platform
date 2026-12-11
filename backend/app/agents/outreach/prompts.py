@@ -1,4 +1,4 @@
-PROMPT_VERSION = "outreach.v6"
+PROMPT_VERSION = "outreach.v7"
 
 NEEDS_V1 = """You are a B2B sales analyst for {seller}. Seller services: {services}.
 Below are researched FACTS about the prospect "{company}". Pick 1 or 2 likely business needs that one of
@@ -27,6 +27,8 @@ Seller value proposition: {value_prop}
 Relevant proof points: {proof}
 
 Rules:
+- The FACTS describe {company}, not {seller}. Never say {seller} offers, provides or does what {company} does
+  (for example, if {company} offers telemedicine, do not write that {seller}'s software "provides consultations").
 - Describe {seller} only with the services above. Never say {seller} specialises in the prospect's field or
   in anything taken from the prospect's facts.
 - Build the email around one clear need and the matching service, not around a minor industry tag.

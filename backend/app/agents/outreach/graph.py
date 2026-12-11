@@ -134,6 +134,9 @@ def build_graph(tools: OutreachTools, checkpointer=None):
             else:
                 style = check_style(d.subject, d.body, s["lead"].get("name", ""))  # D-18
                 style += check_proof_claims(d.body, s["seller"].get("proof_points", []))
+                facts_txt = [f"{f['value']} {f.get('quote', '')}" for f in s["lead"].get("facts", [])]
+                style += [p + " Their facts describe THEM: never say we provide what they provide."
+                          for p in check_sender_claims(d.body, facts_txt, _seller_texts(s["seller"]), s["seller"].get("company_name", ""))]
                 hook = best_hook(s["lead"].get("facts", []), s.get("needs", []))
                 if hook and not uses_specific_fact(s["lead"].get("facts", []), d.subject + " " + d.body):
                     style.append(f"The email is generic. Mention this researched fact in one sentence: "

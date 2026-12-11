@@ -123,3 +123,37 @@ def test_semantic_score_mixes_into_fitscore_and_falls_back(client, monkeypatch):
         assert s3["semantic_score"] is None and s3["fit_score"] == s3["rule_score"]  # model down: rule score only
     finally:
         semantic.set_embedder(None)
+
+
+def test_sub_industry_counts_for_industry_match(client):
+    h = register(client)
+    icp = client.post(f"{API}/icps/from-template/uae-healthcare", headers=h).json()
+    lead = client.post(f"{API}/leads", headers=h, json={"name": "RAK Hospital", "industry": "Healthcare"}).json()
+    def industry_points():
+        s = client.get(f"{API}/leads/{lead['id']}/score?icp_id={icp['id']}", headers=h).json()
+        return s["fit_score"], next((r for r in s["reasons"] if r["attribute"] == "industry"), None)
+    before, r0 = industry_points()
+    assert r0 is None or r0["direction"] == "-"  # "Healthcare" alone is only a related value (half match)
+    client.post(f"{API}/leads/{lead['id']}/facts", headers=h, json={"field": "sub_industry", "value": "Tertiary Care Hospital", "source_url": "user"})
+    after, r1 = industry_points()
+    assert after > before and (r1 is None or r1["direction"] == "+")
+
+
+def test_writer_retries_when_it_claims_the_prospects_service():
+    from app.agents.outreach.graph import OutreachTools, build_graph
+    from app.agents.outreach.schema import Draft, Need
+    seen = []
+
+    def write(lead, needs, seller, tone, instruction):
+        seen.append(instruction)
+        bad = "Our software provides expert consultations and follow-up care to remote patients. " if len(seen) == 1 else ""
+        return Draft(subject="Patient portal idea for RAK Hospital", facts_used=["f1"],
+                     body="Dear RAK Hospital team, As a hospital offering telemedicine, you may benefit from patient portals. " + bad
+                          + "NexaSoft builds patient portals that connect care teams. " * 3 + "Would you be open to a 15-minute call next week?")
+    lead = {"name": "RAK Hospital", "facts": [{"id": "f1", "field": "tech_signal", "value": "telemedicine services",
+            "quote": "We provide expert consultations and follow-up care to remote patients through telemedicine."}]}
+    analyse = lambda l, s: [Need(need="Connect remote care", evidence_fact_id="f1", matching_service="Patient portals")]  # noqa: E731
+    out = build_graph(OutreachTools(analyse=analyse, write=write)).invoke(
+        {"lead": lead, "seller": {"company_name": "NexaSoft", "services": ["Patient portals"]}}, {"configurable": {"thread_id": "t54"}})
+    assert len(seen) >= 2 and "never say we provide" in seen[1]
+    assert out["status"] == "ReadyForReview"
