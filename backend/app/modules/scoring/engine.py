@@ -89,21 +89,23 @@ def _mentions(text: str, term: str) -> bool:
 
 
 def _categorical(value: Any, values: list, related: list) -> float:
-    v = _norm(value)
+    """Best match over the label and each listed part. Within one part an exact related value wins over a
+    word match ('Public-private partnership' is related, not 'Private', D-11), but across parts the best part
+    counts ('Healthcare, Tertiary Care Hospital' matches 'Hospital', lab run on 5.3)."""
     want = {_norm(x) for x in values}
     near = {_norm(x) for x in related}
-    parts = _parts(v)
-    # 1) exact value, or one exact item of a combined label (directories list several industries)
-    if any(p in want for p in parts):
-        return 1.0
-    if any(p in near for p in parts):
-        return 0.5
-    # 2) the label mentions an ICP value as a word, e.g. 'Hospitals and Health Care' mentions 'Hospital'
-    if any(_mentions(v, w) for w in want):
-        return 1.0
-    if any(_mentions(v, w) for w in near):
-        return 0.5
-    return 0.0
+
+    def part_score(p: str) -> float:
+        if p in want:
+            return 1.0
+        if p in near:
+            return 0.5
+        if any(_mentions(p, w) for w in want):
+            return 1.0
+        if any(_mentions(p, w) for w in near):
+            return 0.5
+        return 0.0
+    return max(part_score(p) for p in _parts(_norm(value)))
 
 
 # Researched signals are free text ("Launched telemedicine services in 2025"), ICP signals are labels
