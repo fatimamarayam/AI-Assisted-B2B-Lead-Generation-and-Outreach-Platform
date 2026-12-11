@@ -153,11 +153,40 @@ _TOP_ROLE = re.compile(r"\b(ceo|chief executive|managing director|md|founder|co-
                        r"general manager|executive director|group ceo)\b", re.I)
 
 
+_NOT_TOP = re.compile(r"\b(vice|vp|svp|evp|deputy|assistant|associate|regional|senior vice|head of)\b", re.I)
+
+
 def top_decision_maker(value: str) -> bool:
-    """Only the top person (CEO, MD, founder...) and only one person per fact (evaluation #2)."""
+    """Only the top person (CEO, MD, founder...) and only one person per fact (evaluation #2).
+    'Senior Vice President' contains 'president' but is not the top person (evaluation #3)."""
     if value.count(" - ") > 1 or ";" in value or re.search(r"\band\b.*\band\b", value):
         return False
-    return bool(_TOP_ROLE.search(value))
+    return bool(_TOP_ROLE.search(value)) and not _NOT_TOP.search(value)
+
+
+_HONORIFIC = re.compile(r"^(dr|mr|mrs|ms|prof|sheikh|sir)\.?\s+", re.I)
+_CAP = (r"(?!(?:Chief|Founder|Group|Managing|Director|Chairman|Chairperson|President|Executive|Officer|The|Said|"
+        r"Hospital|Healthcare|Health|Medical|Clinic|Clinics)\b)[A-Z][a-z][\w'.-]*")  # a name word, not a title
+
+
+def full_name(value: str, quote: str) -> str | None:
+    """'Hein - CEO' is only part of a name (evaluation #3). Complete it from the quote
+    ('Hein van Eck, CEO') or return None when the quote has no fuller name."""
+    name, sep, role = value.partition(" - ")
+    words = _HONORIFIC.sub("", name.strip()).split()
+    if len(words) >= 2:
+        return value
+    if not words:
+        return None
+    w = re.escape(words[0])
+    m = re.search(rf"(?:(?:Dr|Prof)\.?\s+)?(?:{_CAP}\s+(?:(?:van|von|de|al|bin|el)\s+)?)?{w}(?:\s+(?:(?:van|von|de|al|bin|el)\s+)?{_CAP})?",
+                  quote or "")
+    if not m:
+        return None
+    full = m.group(0).strip()
+    if len(_HONORIFIC.sub("", full).split()) < 2 or full.split()[-1].lower() in {"ceo", "chief", "the", "founder"}:
+        return None
+    return f"{full}{sep}{role}" if sep else full
 
 
 def employee_number(value: str) -> str | None:
@@ -490,6 +519,12 @@ def build_graph(tools: ResearchTools):
             if f["field"] == "decision_maker" and not top_decision_maker(f["value"]):
                 untrusted += 1  # a list of people or a non-top role (HR chief, SVP) is not the decision maker
                 continue
+            if f["field"] == "decision_maker":
+                whole = full_name(f["value"], f.get("quote", ""))
+                if not whole:
+                    untrusted += 1  # a surname alone ('Hein - CEO') cannot be used to address anyone
+                    continue
+                f["value"] = whole
             if f["field"] == "trigger_event" and too_old(f"{f.get('value', '')} {f.get('quote', '')}"):
                 old += 1  # a 2009 lab opening is not a reason to write today (D-23)
                 continue

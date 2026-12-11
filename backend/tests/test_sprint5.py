@@ -206,3 +206,13 @@ def test_group_level_staff_count_does_not_set_company_size(db_session=None):
                quote="RAK Hospital LLC has approximately 1,128 total employees", event_type="estimate", origin="agent")
     apply_facts_to_company(c, [group, own])
     assert c.employees == 1128
+
+
+def test_eval3_vice_president_is_not_top_and_surname_is_completed():
+    from app.agents.research.graph import full_name, top_decision_maker
+    assert not top_decision_maker("Siddharth Nag - Senior Vice President")
+    assert not top_decision_maker("Jane Roe - Deputy CEO")
+    assert top_decision_maker("John Quisel - CEO")
+    assert full_name("Hein - CEO", "Mediclinic Middle East CEO Hein van Eck said") == "Hein van Eck - CEO"
+    assert full_name("Hein - CEO", "CEO Hein said today") is None  # a surname alone is dropped
+    assert full_name("Dr Haider Al Enzi - CEO", "") == "Dr Haider Al Enzi - CEO"
