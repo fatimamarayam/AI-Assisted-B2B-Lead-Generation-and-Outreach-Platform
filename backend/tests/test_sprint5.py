@@ -191,3 +191,18 @@ def test_your_group_is_about_them_and_multi_site_needs_a_fact():
     assert check_multi_site(body, [{"field": "sub_industry", "value": "Tertiary Care Hospital", "quote": ""}])
     assert check_multi_site(body, [{"field": "description", "value": "The group runs 4 hospitals in the UAE", "quote": ""}]) == []
     assert check_multi_site("We help your hospital connect patient data.", []) == []
+
+
+def test_group_level_staff_count_does_not_set_company_size(db_session=None):
+    from app.modules.leads.models import Company
+    from app.modules.research.models import Fact
+    from app.modules.research.service import apply_facts_to_company
+    c = Company(workspace_id="w", name="RAK Hospital", tech_signals=[], agent_fields=[])
+    group = Fact(workspace_id="w", company_id="c", field="employees", value="650", source_url="https://forbes.com/x",
+                 quote="The group employs 650 people.", event_type="group_level", origin="agent")
+    apply_facts_to_company(c, [group])
+    assert c.employees is None  # unknown, so the score asks for research instead of using the group's size
+    own = Fact(workspace_id="w", company_id="c", field="employees", value="1128", source_url="https://reveliolabs.com/x",
+               quote="RAK Hospital LLC has approximately 1,128 total employees", event_type="estimate", origin="agent")
+    apply_facts_to_company(c, [group, own])
+    assert c.employees == 1128

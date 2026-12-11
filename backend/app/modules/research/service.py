@@ -24,6 +24,8 @@ def apply_facts_to_company(c: Company, facts: list[Fact]) -> None:
     for f in user_first:
         # user facts always win; agent facts only fill columns that are still empty
         col = _col(f.field)
+        if col == "employees" and f.origin == "agent" and getattr(f, "event_type", None) == "group_level":
+            continue  # the parent group's headcount is not the lead's size: leave it unknown (lab run on 5.6)
         if col and col not in seen:
             value = to_int(f.value) if col in ("employees", "revenue_usd") else f.value
             if col != "description" and isinstance(value, str):
