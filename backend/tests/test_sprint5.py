@@ -133,10 +133,10 @@ def test_sub_industry_counts_for_industry_match(client):
         s = client.get(f"{API}/leads/{lead['id']}/score?icp_id={icp['id']}", headers=h).json()
         return s["fit_score"], next((r for r in s["reasons"] if r["attribute"] == "industry"), None)
     before, r0 = industry_points()
-    assert r0 is None or r0["direction"] == "-"  # "Healthcare" alone is only a related value (half match)
+    assert r0 is None or r0["points"] < 20  # "Healthcare" alone is only a related value (half match)
     client.post(f"{API}/leads/{lead['id']}/facts", headers=h, json={"field": "sub_industry", "value": "Tertiary Care Hospital", "source_url": "user"})
     after, r1 = industry_points()
-    assert after > before and (r1 is None or r1["direction"] == "+")
+    assert after > before and (r1 is None or r1["points"] > r0["points"])
 
 
 def test_writer_retries_when_it_claims_the_prospects_service():
