@@ -234,3 +234,19 @@ def test_eval3_checkable_precision_ignores_extras():
     from evaluation.evaluate import FieldScore
     s = FieldScore(manual=5, agent=9, correct=2, both=4)
     assert round(s.precision, 2) == 0.22 and s.checked_precision == 0.5
+
+
+def test_restart_marks_stuck_drafts_and_jobs_failed():
+    from app.core.db import SessionLocal
+    from app.core.recovery import recover_interrupted
+    from app.modules.outreach.models import EmailDraft
+    from app.modules.research.models import Job
+    with SessionLocal() as db:
+        db.add_all([EmailDraft(workspace_id="w", company_id="c", status="Generating"),
+                    EmailDraft(workspace_id="w", company_id="c", status="ReadyForReview"),
+                    Job(workspace_id="w", type="research", status="Running"),
+                    Job(workspace_id="w", type="research", status="Done")])
+        db.commit()
+        assert recover_interrupted(db) == 2
+        assert sorted(d.status for d in db.query(EmailDraft)) == ["Failed", "ReadyForReview"]
+        assert sorted(j.status for j in db.query(Job)) == ["Done", "Failed"]

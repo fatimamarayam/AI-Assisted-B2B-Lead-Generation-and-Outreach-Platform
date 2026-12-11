@@ -28,6 +28,13 @@ for r in (auth_router, profile_router, icp_router, leads_router, research_router
 
 @app.on_event("startup")
 def _start_jobs():
+    try:
+        from app.core.db import SessionLocal
+        from app.core.recovery import recover_interrupted
+        with SessionLocal() as db:
+            recover_interrupted(db)
+    except Exception:  # an old database without the tables must not stop the server
+        pass
     if settings.run_scheduler:
         from app.jobs import start_scheduler
         start_scheduler()
