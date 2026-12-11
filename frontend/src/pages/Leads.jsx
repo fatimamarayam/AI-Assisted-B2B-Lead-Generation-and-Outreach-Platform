@@ -292,6 +292,7 @@ export default function Leads() {
                         </div>
                         <div className="flex items-start justify-between gap-2">
                           <div className="font-medium">{f.value}{f.origin === 'user' && <span className="ml-1 text-xs text-amber-700">(entered by you)</span>}
+                            {f.event_type === 'estimate' && <span className="ml-1 rounded bg-sky-100 px-1.5 text-xs text-sky-900" title="From a business data site, which estimates this number. Correct it if you know the real figure.">estimate</span>}
                             {f.event_type === 'group_level' && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-900" title="This number is for the parent group, not only this company. Correct it if you know the company's own figure.">group-level</span>}</div>
                           <button className="text-xs text-red-700 underline" onClick={() => deleteFact(f)} aria-label={`Delete fact ${f.field.replaceAll('_', ' ')}: ${f.value}`}>Delete</button>
                         </div>

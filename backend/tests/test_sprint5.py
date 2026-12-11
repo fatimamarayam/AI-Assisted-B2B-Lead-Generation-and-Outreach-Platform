@@ -157,3 +157,27 @@ def test_writer_retries_when_it_claims_the_prospects_service():
         {"lead": lead, "seller": {"company_name": "NexaSoft", "services": ["Patient portals"]}}, {"configurable": {"thread_id": "t54"}})
     assert len(seen) >= 2 and "never say we provide" in seen[1]
     assert out["status"] == "ReadyForReview"
+
+
+def test_aggregator_staff_count_is_an_estimate_and_not_quoted_in_email():
+    from app.agents.outreach.graph import OutreachTools, build_graph
+    from app.agents.outreach.schema import Draft, Need
+    from app.agents.research.graph import is_estimate_source
+    assert is_estimate_source("https://www.reveliolabs.com/companies/rak-hospital")
+    assert not is_estimate_source("https://rakhospital.com/about")
+    seen = []
+
+    def write(lead, needs, seller, tone, instruction):
+        seen.append(instruction)
+        staff = "As a tertiary care hospital, you serve 1,128 employees. " if len(seen) == 1 else "As a tertiary care hospital offering telemedicine, "
+        return Draft(subject="Patient portal idea for RAK Hospital", facts_used=["f2"],
+                     body="Dear RAK Hospital team, " + staff + "you may benefit from patient portals for telemedicine services. "
+                          + "NexaSoft builds patient portals for care teams. " * 3 + "Would you be open to a 15-minute call next week?")
+    lead = {"name": "RAK Hospital", "facts": [{"id": "f1", "field": "employees", "value": "1128", "quote": ""},
+                                              {"id": "f2", "field": "tech_signal", "value": "telemedicine services", "quote": ""}]}
+    analyse = lambda l, s: [Need(need="Connect remote care", evidence_fact_id="f1", matching_service="Patient portals"),  # noqa: E731
+                            Need(need="Patient access online", evidence_fact_id="f2", matching_service="Patient portals")]
+    out = build_graph(OutreachTools(analyse=analyse, write=write)).invoke(
+        {"lead": lead, "seller": {"company_name": "NexaSoft", "services": ["Patient portals"]}}, {"configurable": {"thread_id": "t55"}})
+    assert out["needs"][0]["evidence_fact_id"] == "f2"  # the staff count is weak evidence
+    assert any("employee count" in i for i in seen) and "1,128" not in out["body"]

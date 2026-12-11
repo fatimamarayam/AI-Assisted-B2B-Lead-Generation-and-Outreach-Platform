@@ -69,8 +69,9 @@ def _seller_texts(seller: dict) -> list[str]:
 # Facts that say something specific about the prospect, best hook first. City and country are true but they
 # do not make an email personal (lab PC test, Dec 10: the only "evidence" for a need was the city).
 HOOK_ORDER = ["trigger_event", "need_signal", "tech_signal", "key_services", "description", "locations_count",
-              "employees", "sub_industry", "ownership", "founded_year", "industry"]
-WEAK_EVIDENCE = {"city", "country", "generic_contact", "decision_maker", "revenue_usd", "industry", "sub_industry"}
+              "sub_industry", "ownership", "founded_year", "industry"]
+# A raw staff count is a weak, awkward opener ("you serve 1128 employees", lab run on 5.4).
+WEAK_EVIDENCE = {"city", "country", "generic_contact", "decision_maker", "revenue_usd", "industry", "sub_industry", "employees"}
 _FACT_LABEL = re.compile(r"^\W*(fact\s*)?F?\d+\W*$", re.I)
 
 
@@ -138,6 +139,9 @@ def build_graph(tools: OutreachTools, checkpointer=None):
                 style += [p + " Their facts describe THEM: never say we provide what they provide."
                           for p in check_sender_claims(d.body, facts_txt, _seller_texts(s["seller"]), s["seller"].get("company_name", ""))]
                 hook = best_hook(s["lead"].get("facts", []), s.get("needs", []))
+                staff = [f["value"] for f in s["lead"].get("facts", []) if f["field"] == "employees" and str(f["value"]).isdigit()]
+                if any(re.search(r"\b" + n[:-3] + r",?" + n[-3:] + r"\b" if len(n) > 3 else r"\b" + n + r"\b", d.body) for n in staff):
+                    style.append("Do not quote the employee count; say 'a team of your size' if size matters.")
                 if hook and not uses_specific_fact(s["lead"].get("facts", []), d.subject + " " + d.body):
                     style.append(f"The email is generic. Mention this researched fact in one sentence: "
                                  f"\"{hook['value']}\".")

@@ -308,6 +308,15 @@ def group_level(company: str, quote: str) -> bool:
     return bool(_GROUP_WORDS.search(quote)) and not re.search(r"\bgroup\b", company, re.I)
 
 
+ESTIMATE_SITES = ("revelio", "zoominfo.com", "rocketreach.co", "owler.com", "growjo.com", "leadiq.com", "apollo.io",
+                  "signalhire.com", "contactout.com", "dnb.com", "craft.co", "6sense.com", "datanyze.com")
+
+
+def is_estimate_source(url: str) -> bool:
+    """Staff counts from data aggregators are model estimates, not the company's own figure (lab run on 5.4)."""
+    return any(x in host(url) for x in ESTIMATE_SITES)
+
+
 def employees_from(company: str, docs: list[dict], domain: str | None) -> dict | None:
     """Rule step: "a team of over 1,200 staff" on the company's site (or a page about it) becomes a cited count."""
     for d in docs:
@@ -319,7 +328,8 @@ def employees_from(company: str, docs: list[dict], domain: str | None) -> dict |
                 if plausible_employees(value, sentence) and int(employee_number(value)) >= 20:
                     q = window(sentence, m.start())
                     return {"field": "employees", "value": employee_number(value), "quote": q,
-                            "source_url": d["url"], "event_type": "group_level" if group_level(company, q) else None}
+                            "source_url": d["url"],
+                            "event_type": "group_level" if group_level(company, q) else "estimate" if is_estimate_source(d["url"]) else None}
     return None
 
 
@@ -475,7 +485,8 @@ def build_graph(tools: ResearchTools):
                     not_staff += 1  # "1,732 doctors" is not the number of employees
                     continue
                 f["value"] = employee_number(f["value"])  # one plain number
-                f["event_type"] = "group_level" if group_level(s["company"], f["quote"]) else None
+                f["event_type"] = ("group_level" if group_level(s["company"], f["quote"])
+                                   else "estimate" if is_estimate_source(f["source_url"]) else None)
             if f["field"] == "decision_maker" and not top_decision_maker(f["value"]):
                 untrusted += 1  # a list of people or a non-top role (HR chief, SVP) is not the decision maker
                 continue
