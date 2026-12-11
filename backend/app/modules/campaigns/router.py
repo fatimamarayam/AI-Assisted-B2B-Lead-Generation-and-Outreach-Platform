@@ -112,6 +112,12 @@ class SmtpIn(BaseModel):
     sender_email: EmailStr
     company_address: str = ""
     daily_limit: int = Field(default=50, ge=1, le=500)
+    # Reading replies (IMAP, Sprint 5.8). Empty username/password = same login as SMTP.
+    imap_enabled: bool = False
+    imap_host: str = ""
+    imap_port: int = Field(default=993, ge=1, le=65535)
+    imap_username: str = ""
+    imap_password: str | None = Field(default=None, description="Leave empty to keep the saved one (or to use the SMTP password).")
 
 
 class SmtpOut(BaseModel):
@@ -125,25 +131,41 @@ class SmtpOut(BaseModel):
     company_address: str
     daily_limit: int
     password_set: bool = False
+    imap_enabled: bool = False
+    imap_host: str = ""
+    imap_port: int = 993
+    imap_username: str = ""
+    imap_password_set: bool = False
+    imap_checked_at: datetime | None = None
+    imap_error: str | None = None
 
 
 @router.get("/settings/smtp", response_model=SmtpOut | None)
 def get_smtp(db: Session = Depends(get_db), user: CurrentUser = Depends(require_admin)):
     ms = db.scalar(select(MailSettings).where(MailSettings.workspace_id == user.workspace_id))
-    return None if not ms else SmtpOut.model_validate(ms).model_copy(update={"password_set": bool(ms.password_enc)})
+    return None if not ms else _smtp_out(ms)
+
+
+def _smtp_out(ms: MailSettings) -> SmtpOut:
+    return SmtpOut.model_validate(ms).model_copy(update={"password_set": bool(ms.password_enc),
+                                                        "imap_password_set": bool(ms.imap_password_enc)})
 
 
 @router.put("/settings/smtp", response_model=SmtpOut)
 def save_smtp(data: SmtpIn, db: Session = Depends(get_db), user: CurrentUser = Depends(require_admin)):
     ms = db.scalar(select(MailSettings).where(MailSettings.workspace_id == user.workspace_id)) \
         or MailSettings(workspace_id=user.workspace_id)
-    for k, v in data.model_dump(exclude={"password"}).items():
+    if ms.imap_host and (data.imap_host != ms.imap_host or data.imap_username != ms.imap_username):
+        ms.imap_last_uid = 0  # another mailbox: start reading it from the beginning
+    for k, v in data.model_dump(exclude={"password", "imap_password"}).items():
         setattr(ms, k, v)
     if data.password:
         ms.password_enc = encrypt(data.password)  # never stored or returned in plain text
+    if data.imap_password:
+        ms.imap_password_enc = encrypt(data.imap_password)
     db.add(ms)
     db.commit()
-    return SmtpOut.model_validate(ms).model_copy(update={"password_set": bool(ms.password_enc)})
+    return _smtp_out(ms)
 
 
 class TestIn(BaseModel):

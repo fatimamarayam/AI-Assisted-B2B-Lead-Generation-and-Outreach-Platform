@@ -2,19 +2,21 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 
 const EMPTY = { host: 'sandbox.smtp.mailtrap.io', port: 587, username: '', password: '', use_tls: true,
-  sender_name: '', sender_email: '', company_address: '', daily_limit: 50 }
+  sender_name: '', sender_email: '', company_address: '', daily_limit: 50,
+  imap_enabled: false, imap_host: '', imap_port: 993, imap_username: '', imap_password: '' }
 
 export default function SmtpSettings() {
   const [s, setS] = useState(EMPTY)
   const [saved, setSaved] = useState(false)
   const [testTo, setTestTo] = useState('')
   const [msg, setMsg] = useState('')
-  useEffect(() => { api('/settings/smtp').then((d) => { if (d) { setS({ ...EMPTY, ...d, password: '' }); setSaved(d.password_set) } }).catch(() => {}) }, [])
+  const [imap, setImap] = useState(null)
+  useEffect(() => { api('/settings/smtp').then((d) => { if (d) { setS({ ...EMPTY, ...d, password: '', imap_password: '' }); setSaved(d.password_set); setImap(d) } }).catch(() => {}) }, [])
   const set = (k) => (e) => setS({ ...s, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
 
   async function save(e) {
     e.preventDefault(); setMsg('')
-    try { await api('/settings/smtp', { method: 'PUT', body: { ...s, port: Number(s.port), daily_limit: Number(s.daily_limit), password: s.password || null } }); setSaved(true); setMsg('Saved.') }
+    try { const d = await api('/settings/smtp', { method: 'PUT', body: { ...s, port: Number(s.port), daily_limit: Number(s.daily_limit), imap_port: Number(s.imap_port), password: s.password || null, imap_password: s.imap_password || null } }); setImap(d); setSaved(true); setMsg('Saved.') }
     catch (err) { setMsg(err.message) }
   }
   async function test() {
@@ -37,6 +39,23 @@ export default function SmtpSettings() {
         <label className="text-sm sm:col-span-2">Company address (shown in the email footer)<input className="input mt-1" value={s.company_address} onChange={set('company_address')} /></label>
         <label className="text-sm">Daily send limit<input type="number" className="input mt-1" value={s.daily_limit} onChange={set('daily_limit')} /></label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.use_tls} onChange={set('use_tls')} />Use TLS</label>
+      </div>
+      <div className="card space-y-3">
+        <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={s.imap_enabled} onChange={set('imap_enabled')} />Read replies automatically (IMAP)</label>
+        <p className="hint">Leadora checks this mailbox every 5 minutes, finds answers to the emails it sent, labels them and stops follow-ups. The mailbox is opened read-only: nothing is marked as read, moved or deleted. Mailtrap's sandbox has no IMAP; use the real mailbox (Gmail: imap.gmail.com, port 993, same app password).</p>
+        {s.imap_enabled && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm">IMAP host<input className="input mt-1" placeholder="imap.gmail.com" value={s.imap_host} onChange={set('imap_host')} required /></label>
+            <label className="text-sm">Port<input type="number" className="input mt-1" value={s.imap_port} onChange={set('imap_port')} /></label>
+            <label className="text-sm">Username<input className="input mt-1" placeholder="empty = same as SMTP" value={s.imap_username} onChange={set('imap_username')} /></label>
+            <label className="text-sm">Password<input type="password" className="input mt-1" placeholder={imap?.imap_password_set ? '(saved, leave empty to keep)' : 'empty = same as SMTP'} value={s.imap_password} onChange={set('imap_password')} /></label>
+          </div>
+        )}
+        {imap?.imap_checked_at && (
+          <p className={`text-sm ${imap.imap_error ? 'text-red-700' : 'text-slate'}`} role="status">
+            Last check {new Date(imap.imap_checked_at).toLocaleString()}: {imap.imap_error ? `failed (${imap.imap_error})` : 'OK'}
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn">Save email settings</button>

@@ -129,6 +129,18 @@ Create a free account at mailtrap.io, open Email Testing > Inboxes > SMTP settin
 port, username and password into Settings > Email sending. Mailtrap catches every email, so nothing
 reaches a real hospital while you test.
 
+
+## Real email and automatic replies
+
+Mailtrap's sandbox is only for testing: nothing reaches real people. For real sending, put a real mailbox in
+Settings > Email sending, for example Gmail: turn on 2-Step Verification, create an App password, then use
+`smtp.gmail.com`, port 587, TLS on, your Gmail address as username and the 16-letter app password.
+
+Tick **Read replies automatically (IMAP)** and fill `imap.gmail.com`, port 993 (username and password may stay
+empty: the SMTP login is used). Leadora then reads the mailbox every 5 minutes (read-only), matches each answer
+to the email it replies to (by the email headers, else by the sender's address), labels it and stops the
+follow-ups. **Check for new replies** on the Inbox page reads it at once. Mailtrap's sandbox has no IMAP.
+
 ## Speed tips for the research agent
 
 On a laptop without a graphics card, research of one company with qwen2.5:7b can take several minutes.

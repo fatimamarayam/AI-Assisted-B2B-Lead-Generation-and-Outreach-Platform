@@ -36,6 +36,15 @@ class MailSettings(Base, TenantMixin):
     sender_email: Mapped[str] = mapped_column(String(254))
     company_address: Mapped[str] = mapped_column(Text, default="")
     daily_limit: Mapped[int] = mapped_column(Integer, default=50)
+    # Reading replies (IMAP, Sprint 5.8): empty username/password means "same login as SMTP".
+    imap_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    imap_host: Mapped[str] = mapped_column(String(200), default="")
+    imap_port: Mapped[int] = mapped_column(Integer, default=993)
+    imap_username: Mapped[str] = mapped_column(String(200), default="")
+    imap_password_enc: Mapped[str] = mapped_column(Text, default="")
+    imap_last_uid: Mapped[int] = mapped_column(Integer, default=0)
+    imap_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    imap_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Message(Base, TenantMixin):

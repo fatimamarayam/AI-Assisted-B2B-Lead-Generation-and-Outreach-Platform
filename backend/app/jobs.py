@@ -23,10 +23,24 @@ def send_all_queues() -> None:
         db.close()
 
 
+def read_all_inboxes() -> None:
+    """Sprint 5.8: replies arrive by themselves; every workspace with IMAP on is read every 5 minutes."""
+    from app.modules.replies.service import check_all_inboxes
+
+    db = SessionLocal()
+    try:
+        check_all_inboxes(db)
+    except Exception:
+        log.exception("inbox check failed")
+    finally:
+        db.close()
+
+
 def start_scheduler():
     from apscheduler.schedulers.background import BackgroundScheduler
 
     sched = BackgroundScheduler()
     sched.add_job(send_all_queues, "interval", minutes=1, id="send-queue", max_instances=1, coalesce=True)
+    sched.add_job(read_all_inboxes, "interval", minutes=5, id="read-inboxes", max_instances=1, coalesce=True)
     sched.start()
     return sched

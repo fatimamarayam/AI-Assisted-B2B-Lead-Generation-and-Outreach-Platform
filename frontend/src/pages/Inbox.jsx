@@ -15,6 +15,7 @@ export default function Inbox() {
   const [leads, setLeads] = useState([])
   const [form, setForm] = useState({ lead_id: '', text: '' })
   const [busy, setBusy] = useState(false)
+  const [checking, setChecking] = useState(false)
 
   const load = useCallback(() => {
     api('/replies').then(setReplies).catch((e) => toast(e.message, 'error'))
@@ -31,6 +32,14 @@ export default function Inbox() {
       setForm({ lead_id: '', text: '' }); load(); bump()
     } catch (err) { toast(err.message, 'error') } finally { setBusy(false) }
   }
+  async function checkNow() {
+    setChecking(true)
+    try {
+      const r = await api('/inbox/check', { method: 'POST' })
+      toast(r.new_replies ? `${r.new_replies} new repl${r.new_replies === 1 ? 'y' : 'ies'} found and labelled.` : 'Mailbox checked: no new replies.')
+      load(); bump()
+    } catch (err) { toast(err.message, 'error') } finally { setChecking(false) }
+  }
   async function relabel(r, label) {
     try { await api(`/replies/${r.id}`, { method: 'PATCH', body: { label } }); toast(`Label changed to ${label}.`); load() } catch (e) { toast(e.message, 'error') }
   }
@@ -40,7 +49,8 @@ export default function Inbox() {
 
   return (
     <div>
-      <PageHeader title="Inbox" subtitle="Log prospect replies. Leadora labels each one and stops follow-ups automatically." />
+      <PageHeader title="Inbox" subtitle="Replies are read from your mailbox every 5 minutes (turn it on in Settings), or paste one below. Leadora labels each reply and stops follow-ups."
+        actions={<button className="btn-ghost" onClick={checkNow} disabled={checking}>{checking && <Spinner />}{checking ? 'Checking mailbox…' : 'Check for new replies'}</button>} />
       <div className="space-y-6">
         <form onSubmit={add} className="card space-y-3" aria-label="Log a reply">
           <h2 className="font-semibold">Log a reply</h2>
@@ -57,10 +67,10 @@ export default function Inbox() {
           <section className="card space-y-3">
             <h2 className="font-semibold">Replies</h2>
             {replies === null ? <p className="text-sm text-slate"><Spinner /> Loading…</p>
-              : replies.length === 0 ? <EmptyState title="No replies yet" text="When a prospect answers, paste the reply above." />
+              : replies.length === 0 ? <EmptyState title="No replies yet" text="Replies to your sent emails appear here by themselves when reading replies is on, or paste one above." />
               : replies.map((r) => (
                 <article key={r.id} className="border-t border-slate/10 pt-3 text-sm">
-                  <div className="flex items-center justify-between gap-2"><b>{r.company_name}</b>
+                  <div className="flex items-center justify-between gap-2"><span><b>{r.company_name}</b>{r.source === 'inbox' && <span className="ml-2 rounded bg-mist px-1.5 text-xs text-teal">from mailbox</span>}<span className="ml-2 text-xs text-slate">{new Date(r.created_at).toLocaleString()}</span></span>
                     <select aria-label={`Label for ${r.company_name}'s reply`} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STYLE[r.label]}`} value={r.label} onChange={(e) => relabel(r, e.target.value)}>
                       {LABELS.map((l) => <option key={l}>{l}</option>)}</select></div>
                   <p className="mt-1 whitespace-pre-wrap">{r.text}</p>

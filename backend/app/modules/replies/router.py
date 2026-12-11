@@ -10,10 +10,10 @@ from app.agents.replies.classifier import Classification, Label, classify
 from app.core.db import get_db
 from app.core.deps import CurrentUser, current_user
 from app.core.errors import AppError, not_found
-from app.modules.campaigns.models import Message
-from app.modules.campaigns.service import add_opt_out, cancel_followups
+from app.modules.campaigns.models import MailSettings, Message
 from app.modules.leads.models import Company
 from app.modules.replies.models import Reply
+from app.modules.replies.service import apply_rules, check_inbox
 
 router = APIRouter(tags=["M09 Reply Handling and Follow-ups"])
 
@@ -38,30 +38,13 @@ class ReplyOut(BaseModel):
     confidence: float
     rationale: str
     overridden: bool
+    source: str = "manual"
     created_at: datetime
     company_name: str = ""
 
 
 class LabelIn(BaseModel):
     label: Label
-
-
-def apply_rules(db, company: Company, reply: Reply) -> None:
-    """FR-M09-03..06: any reply stops follow-ups; Unsubscribe opts out; Interested goes to the top."""
-    cancel_followups(db, company.id)
-    if reply.label == "Unsubscribe":
-        target = reply.from_email
-        if not target and reply.message_id:
-            target = db.get(Message, reply.message_id).to_email
-        if target:
-            add_opt_out(db, company.workspace_id, target, "Replied: unsubscribe")
-        company.status = "Closed"
-    elif reply.label == "Interested":
-        company.status = "Interested"
-    elif reply.label == "Objection":
-        company.status = "Closed"
-    else:
-        company.status = "Replied"
 
 
 @router.post("/leads/{lead_id}/replies", response_model=ReplyOut, status_code=201)
@@ -102,3 +85,16 @@ def override_label(reply_id: str, data: LabelIn, db: Session = Depends(get_db), 
     apply_rules(db, company, r)
     db.commit()
     return ReplyOut.model_validate(r).model_copy(update={"company_name": company.name})
+
+
+@router.post("/inbox/check")
+def check_now(db: Session = Depends(get_db), user: CurrentUser = Depends(current_user), llm=Depends(get_classifier)):
+    """Read the mailbox now instead of waiting for the 5-minute check (Sprint 5.8)."""
+    ms = db.scalar(select(MailSettings).where(MailSettings.workspace_id == user.workspace_id))
+    if not ms or not ms.imap_enabled or not ms.imap_host:
+        raise AppError(409, "IMAP_OFF", "Reading replies is off.", "Turn it on in Settings > Email sending.")
+    r = check_inbox(db, ms, classifier=llm)
+    if r["error"]:
+        raise AppError(400, "IMAP_FAILED", f"Could not read the mailbox: {r['error']}",
+                       "Check the IMAP host, port, username and password.")
+    return {**r, "checked_at": ms.imap_checked_at}
