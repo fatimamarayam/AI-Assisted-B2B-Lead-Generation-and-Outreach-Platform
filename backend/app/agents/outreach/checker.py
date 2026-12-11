@@ -79,7 +79,8 @@ def check_sender_claims(body: str, fact_texts: list[str], seller_texts: list[str
         about_them = re.sub(r"\byour (\w+ )?(focus|expertise|specialt|speciali[sz])\w*", "", low)  # their speciality, fine
         if not (_CLAIM.search(about_them) and (_SELF.search(low) or (seller_name and seller_name.lower() in low))):
             continue
-        bad = sorted({w for w in re.findall(r"[a-z]{5,}", low)
+        ours = re.sub(r"\b(your|their|its)\s+(?:[\w']+\s+){0,3}[\w']+", " ", low)  # "your group's hospitals" is about them
+        bad = sorted({w for w in re.findall(r"[a-z]{5,}", ours)
                       if _stem(w) in prospect_words and _stem(w) not in seller_words})
         if bad:
             problems.append("The email says your company specialises in '" + ", ".join(bad) +
@@ -141,3 +142,20 @@ def ensure_greeting_and_signature(body: str, greeting: str, signature: str) -> s
         body = _SIGN_OFF.sub("", body).rstrip()
         body = f"{body}\n\n{sig}"
     return body
+
+
+# --- Multi-site claims need a fact (lab run on 5.5: "across your group's hospitals" with no such fact) ---------
+_MULTI_SITE = re.compile(r"\b(across|all of|each of|between) (your|their|its|the) (?:[\w']+ ){0,2}?"
+                         r"(hospitals|sites|branches|facilities|locations|clinics|centres|centers|campuses)\b", re.I)
+_MULTI_FACT = re.compile(r"\b(\d+|several|multiple|network of|group of|chain of)\s+(?:\w+\s+){0,2}?"
+                         r"(hospitals|sites|branches|facilities|locations|clinics|centres|centers|campuses)\b", re.I)
+
+
+def check_multi_site(body: str, facts: list[dict]) -> list[str]:
+    """The email may only talk about several sites when a fact says the prospect has several."""
+    m = _MULTI_SITE.search(body)
+    if not m:
+        return []
+    if any(f.get("field") == "locations_count" or _MULTI_FACT.search(f"{f.get('value', '')} {f.get('quote', '')}") for f in facts):
+        return []
+    return [f'"{m.group(0)}" assumes several sites, but no researched fact says so. Talk about the one organisation instead.']

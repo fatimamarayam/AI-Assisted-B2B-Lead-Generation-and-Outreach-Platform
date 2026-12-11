@@ -181,3 +181,13 @@ def test_aggregator_staff_count_is_an_estimate_and_not_quoted_in_email():
         {"lead": lead, "seller": {"company_name": "NexaSoft", "services": ["Patient portals"]}}, {"configurable": {"thread_id": "t55"}})
     assert out["needs"][0]["evidence_fact_id"] == "f2"  # the staff count is weak evidence
     assert any("employee count" in i for i in seen) and "1,128" not in out["body"]
+
+
+def test_your_group_is_about_them_and_multi_site_needs_a_fact():
+    from app.agents.outreach.checker import check_multi_site, check_sender_claims
+    facts = ["Arabian Healthcare Group owns RAK Hospital", "Tertiary Care Hospital"]
+    body = "NexaSoft specialises in software that can connect patient data across your group's hospitals."
+    assert check_sender_claims(body, facts, ["Patient portals", "Healthcare data integration"], "NexaSoft") == []
+    assert check_multi_site(body, [{"field": "sub_industry", "value": "Tertiary Care Hospital", "quote": ""}])
+    assert check_multi_site(body, [{"field": "description", "value": "The group runs 4 hospitals in the UAE", "quote": ""}]) == []
+    assert check_multi_site("We help your hospital connect patient data.", []) == []

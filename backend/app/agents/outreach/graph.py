@@ -17,7 +17,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from app.agents.outreach.checker import (MIN_BODY_WORDS, check_claims, check_length, check_proof_claims,
-                                         check_sender_claims, check_style,
+                                         check_multi_site, check_sender_claims, check_style,
                                          ensure_greeting_and_signature)
 
 WRITE_RETRIES = 2
@@ -118,7 +118,8 @@ def build_graph(tools: OutreachTools, checkpointer=None):
         kept: list[dict] = []
         for _ in range(1 + NEEDS_RETRIES):  # small models sometimes return no need or a wrong id (run #5)
             kept = [n.model_dump() for n in tools.analyse(s["lead"], s["seller"])
-                    if n.evidence_fact_id in fact_ids and real_need(n.need)]
+                    if n.evidence_fact_id in fact_ids and real_need(n.need)
+                    and not check_multi_site(n.need, s["lead"].get("facts", []))]  # no invented multi-site needs
             if kept or not fact_ids:
                 break
         field_of = {f["id"]: f["field"] for f in s["lead"].get("facts", [])}
@@ -139,6 +140,7 @@ def build_graph(tools: OutreachTools, checkpointer=None):
                 style += [p + " Their facts describe THEM: never say we provide what they provide."
                           for p in check_sender_claims(d.body, facts_txt, _seller_texts(s["seller"]), s["seller"].get("company_name", ""))]
                 hook = best_hook(s["lead"].get("facts", []), s.get("needs", []))
+                style += check_multi_site(d.body, s["lead"].get("facts", []))
                 staff = [f["value"] for f in s["lead"].get("facts", []) if f["field"] == "employees" and str(f["value"]).isdigit()]
                 if any(re.search(r"\b" + n[:-3] + r",?" + n[-3:] + r"\b" if len(n) > 3 else r"\b" + n + r"\b", d.body) for n in staff):
                     style.append("Do not quote the employee count; say 'a team of your size' if size matters.")
