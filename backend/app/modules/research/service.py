@@ -107,7 +107,7 @@ def research_one(db, workspace_id: str, company: Company, tools: ResearchTools) 
     db.commit()
 
 
-def run_research_job(job_id: str, workspace_id: str, lead_ids: list[str], tools: ResearchTools) -> None:
+def _run_research_job(job_id: str, workspace_id: str, lead_ids: list[str], tools: ResearchTools) -> None:
     db = SessionLocal()
     try:
         job = db.get(Job, job_id)
@@ -142,3 +142,10 @@ def run_research_job(job_id: str, workspace_id: str, lead_ids: list[str], tools:
         db.commit()
     finally:
         db.close()
+
+
+def run_research_job(job_id: str, workspace_id: str, lead_ids: list[str], tools: ResearchTools) -> None:
+    """Runs with the workspace's own LLM key when it set one (FR-M02-05)."""
+    from app.gateway.llm import use_workspace_llm
+    with use_workspace_llm(workspace_id):
+        _run_research_job(job_id, workspace_id, lead_ids, tools)

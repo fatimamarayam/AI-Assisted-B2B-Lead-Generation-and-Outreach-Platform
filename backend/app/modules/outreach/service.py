@@ -79,7 +79,7 @@ def act(db, draft: EmailDraft, decision: dict, tools: OutreachTools, user_id: st
     return draft
 
 
-def run_draft_job(job_id: str, workspace_id: str, draft_ids: list[str], tools: OutreachTools) -> None:
+def _run_draft_job(job_id: str, workspace_id: str, draft_ids: list[str], tools: OutreachTools) -> None:
     db = SessionLocal()
     try:
         job = db.get(Job, job_id)
@@ -102,3 +102,10 @@ def run_draft_job(job_id: str, workspace_id: str, draft_ids: list[str], tools: O
         db.commit()
     finally:
         db.close()
+
+
+def run_draft_job(job_id: str, workspace_id: str, draft_ids: list[str], tools: OutreachTools) -> None:
+    """Runs with the workspace's own LLM key when it set one (FR-M02-05)."""
+    from app.gateway.llm import use_workspace_llm
+    with use_workspace_llm(workspace_id):
+        _run_draft_job(job_id, workspace_id, draft_ids, tools)

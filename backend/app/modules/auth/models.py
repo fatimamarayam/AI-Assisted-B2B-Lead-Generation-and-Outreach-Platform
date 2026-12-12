@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import Text, DateTime, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, TimestampMixin, new_id
@@ -13,6 +13,10 @@ class Workspace(Base, TimestampMixin):
     # FR-M06-04: tier thresholds are configurable per workspace
     hot_threshold: Mapped[float] = mapped_column(Float, default=75.0, server_default="75")
     warm_threshold: Mapped[float] = mapped_column(Float, default=50.0, server_default="50")
+    # FR-M02-05: optional own cloud LLM (OpenAI-compatible); empty = the local Ollama model
+    llm_provider: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    llm_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    llm_api_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class AppUser(Base, TimestampMixin):

@@ -56,3 +56,29 @@ def save_profile(data: ProfileIn, db: Session = Depends(get_db), user: CurrentUs
     db.commit()
     db.refresh(p)
     return p
+
+
+# ---------- FR-M02-02: pre-fill from the seller's own website ----------
+class PrefillIn(BaseModel):
+    website: str = Field(min_length=3, max_length=300)
+
+
+def get_prefill_tools():  # overridden in tests
+    from app.modules.profile.prefill import default_fetch, default_llm
+    return default_fetch, default_llm
+
+
+@router.post("/profile/prefill")
+def prefill_profile(data: PrefillIn, user: CurrentUser = Depends(require_admin), tools=Depends(get_prefill_tools)):
+    from app.core.errors import AppError
+    from app.gateway.llm import use_workspace_llm
+    from app.modules.profile.prefill import suggest_profile
+    fetch, llm = tools
+    try:
+        with use_workspace_llm(user.workspace_id):
+            return suggest_profile(data.website, fetch, llm)
+    except AppError:
+        raise
+    except Exception as e:
+        raise AppError(503, "PREFILL_FAILED", f"Could not read the website with AI: {str(e)[:200]}",
+                       "Check that the AI model is running, or fill the profile by hand.")

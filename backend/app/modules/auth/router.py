@@ -1,4 +1,7 @@
 from fastapi import APIRouter, Depends
+from typing import Literal
+
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -6,7 +9,7 @@ from sqlalchemy import select
 
 from app.core.db import utcnow
 from app.core.deps import CurrentUser, current_user, require_admin
-from app.core.errors import not_found
+from app.core.errors import AppError, not_found
 from app.modules.auth import service
 from app.modules.auth.models import AccountToken, AppUser, Workspace
 from app.modules.auth.schemas import (AcceptInviteIn, ForgotIn, InviteIn, InviteOut, LoginIn, MemberOut, MeOut,
@@ -100,3 +103,49 @@ def put_scoring(data: ScoringSettings, db: Session = Depends(get_db), user: Curr
     ws.hot_threshold, ws.warm_threshold = data.hot_threshold, data.warm_threshold
     db.commit()
     return data
+
+
+# ---------- FR-M02-05: optional own LLM API key ----------
+class LlmSettingsIn(BaseModel):
+    provider: Literal["openai", "groq", "openrouter", "gemini"] | None = None  # None = local Ollama
+    model: str = Field(default="", max_length=100)
+    api_key: str | None = Field(default=None, max_length=300, description="Leave empty to keep the saved key.")
+
+
+class LlmSettingsOut(BaseModel):
+    provider: str | None
+    model: str
+    key_set: bool
+    key_hint: str  # last 4 characters only; the key is never returned (FR-M02-05)
+    providers: dict[str, str]
+
+
+def _llm_out(ws) -> LlmSettingsOut:
+    from app.core.crypto import decrypt
+    from app.gateway.llm import PROVIDERS
+    key = decrypt(ws.llm_api_key_enc) if ws.llm_api_key_enc else ""
+    return LlmSettingsOut(provider=ws.llm_provider, model=ws.llm_model or "", key_set=bool(key),
+                          key_hint=f"...{key[-4:]}" if len(key) >= 8 else "",
+                          providers={k: v[1] for k, v in PROVIDERS.items()})
+
+
+@router.get("/settings/llm", response_model=LlmSettingsOut)
+def get_llm(db: Session = Depends(get_db), user: CurrentUser = Depends(require_admin)):
+    return _llm_out(db.get(Workspace, user.workspace_id))
+
+
+@router.put("/settings/llm", response_model=LlmSettingsOut)
+def save_llm(data: LlmSettingsIn, db: Session = Depends(get_db), user: CurrentUser = Depends(require_admin)):
+    from app.core.crypto import encrypt
+    ws = db.get(Workspace, user.workspace_id)
+    if data.provider is None:  # back to the local model: forget the key
+        ws.llm_provider, ws.llm_model, ws.llm_api_key_enc = None, None, None
+    else:
+        key = (data.api_key or "").strip()
+        if not key and not ws.llm_api_key_enc:
+            raise AppError(422, "KEY_REQUIRED", "Enter the API key for this provider.", "Copy it from the provider's website.")
+        ws.llm_provider, ws.llm_model = data.provider, data.model.strip() or None
+        if key:
+            ws.llm_api_key_enc = encrypt(key)
+    db.commit()
+    return _llm_out(ws)

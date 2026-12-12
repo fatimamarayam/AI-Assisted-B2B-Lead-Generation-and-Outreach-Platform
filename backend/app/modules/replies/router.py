@@ -55,8 +55,10 @@ def add_reply(lead_id: str, data: ReplyIn, db: Session = Depends(get_db), user: 
         raise not_found("lead")
     last = db.scalar(select(Message).where(Message.company_id == lead_id, Message.direction == "out",
                                            Message.status == "Sent").order_by(Message.sent_at.desc()))
+    from app.gateway.llm import use_workspace_llm
     try:
-        c = classify(data.text, llm)
+        with use_workspace_llm(user.workspace_id):
+            c = classify(data.text, llm)
     except Exception as e:
         raise AppError(503, "CLASSIFIER_UNAVAILABLE", f"Could not classify the reply: {e}", "Check that Ollama is running.")
     r = Reply(workspace_id=user.workspace_id, company_id=lead_id, message_id=last.id if last else None,

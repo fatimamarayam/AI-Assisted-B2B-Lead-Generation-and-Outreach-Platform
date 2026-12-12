@@ -126,7 +126,9 @@ def check_inbox(db, ms: MailSettings, fetch: Fetcher | None = None, classifier=N
     result = {"new_replies": 0, "ignored": 0, "error": None}
     try:
         incoming = fetch(ms.imap_host, ms.imap_port, user, password, after_uid=ms.imap_last_uid or 0)
-        stats = ingest(db, ms.workspace_id, incoming, classifier, own_address=ms.sender_email)
+        from app.gateway.llm import use_workspace_llm
+        with use_workspace_llm(ms.workspace_id):
+            stats = ingest(db, ms.workspace_id, incoming, classifier, own_address=ms.sender_email)
         result.update(new_replies=stats["new_replies"], ignored=stats["ignored"])
         if stats["last_uid"]:
             ms.imap_last_uid = stats["last_uid"]
