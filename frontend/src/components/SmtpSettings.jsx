@@ -26,14 +26,14 @@ export default function SmtpSettings() {
   }
 
   return (
-    <form onSubmit={save} className="max-w-3xl space-y-3">
+    <form onSubmit={save} autoComplete="off" className="max-w-3xl space-y-3">
       <h2 className="text-xl font-bold">Email sending (SMTP)</h2>
       <p className="text-sm text-slate">For testing use a free Mailtrap sandbox: emails are caught there and never reach real people.</p>
       <div className="card grid gap-3 sm:grid-cols-2">
         <label className="text-sm">SMTP host<input className="input mt-1" value={s.host} onChange={set('host')} required /></label>
         <label className="text-sm">Port<input type="number" className="input mt-1" value={s.port} onChange={set('port')} /></label>
-        <label className="text-sm">Username<input className="input mt-1" value={s.username} onChange={set('username')} /></label>
-        <label className="text-sm">Password<input type="password" className="input mt-1" placeholder={saved ? '(saved, leave empty to keep)' : ''} value={s.password} onChange={set('password')} /></label>
+        <label className="text-sm">SMTP username (mailbox address, not your Leadora login)<input className="input mt-1" name="smtp-username" autoComplete="off" placeholder="e.g. yourcompany@gmail.com" value={s.username} onChange={set('username')} /></label>
+        <label className="text-sm">SMTP password (Gmail: 16-letter app password)<input type="password" className="input mt-1" name="smtp-app-password" autoComplete="new-password" placeholder={saved ? '(saved, leave empty to keep)' : 'app password, not your Leadora password'} value={s.password} onChange={set('password')} /></label>
         <label className="text-sm">Sender name<input className="input mt-1" value={s.sender_name} onChange={set('sender_name')} required /></label>
         <label className="text-sm">Sender email<input type="email" className="input mt-1" value={s.sender_email} onChange={set('sender_email')} required /></label>
         <label className="text-sm sm:col-span-2">Company address (shown in the email footer)<input className="input mt-1" value={s.company_address} onChange={set('company_address')} /></label>
@@ -47,8 +47,8 @@ export default function SmtpSettings() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">IMAP host<input className="input mt-1" placeholder="imap.gmail.com" value={s.imap_host} onChange={set('imap_host')} required /></label>
             <label className="text-sm">Port<input type="number" className="input mt-1" value={s.imap_port} onChange={set('imap_port')} /></label>
-            <label className="text-sm">Username<input className="input mt-1" placeholder="empty = same as SMTP" value={s.imap_username} onChange={set('imap_username')} /></label>
-            <label className="text-sm">Password<input type="password" className="input mt-1" placeholder={imap?.imap_password_set ? '(saved, leave empty to keep)' : 'empty = same as SMTP'} value={s.imap_password} onChange={set('imap_password')} /></label>
+            <label className="text-sm">IMAP username<input className="input mt-1" name="imap-username" autoComplete="off" placeholder="empty = same as SMTP" value={s.imap_username} onChange={set('imap_username')} /></label>
+            <label className="text-sm">IMAP password<input type="password" className="input mt-1" name="imap-app-password" autoComplete="new-password" placeholder={imap?.imap_password_set ? '(saved, leave empty to keep)' : 'empty = same as SMTP'} value={s.imap_password} onChange={set('imap_password')} /></label>
           </div>
         )}
         {imap?.imap_checked_at && (
