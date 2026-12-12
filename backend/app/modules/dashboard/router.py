@@ -34,7 +34,9 @@ def funnel(campaign_id: str | None = None, icp_id: str | None = None, db: Sessio
     companies = _companies(db, ws, campaign_id)
     ids = {c.id for c in companies}
     icp = default_icp(db, ws, icp_id)
-    qualified = sum(1 for c in companies if icp and score_company(c, icp).tier in ("Hot", "Warm"))
+    # a funnel stage is a subset of the one before it: only researched leads can be qualified (demo prep, Dec 12)
+    qualified = sum(1 for c in companies if icp and c.status not in ("New", "Researching")
+                    and score_company(c, icp).tier in ("Hot", "Warm"))
     drafts = [d for d in db.scalars(select(EmailDraft).where(EmailDraft.workspace_id == ws)) if d.company_id in ids]
     sent = {m.company_id for m in db.scalars(select(Message).where(Message.workspace_id == ws, Message.status == "Sent"))
             if m.company_id in ids}
