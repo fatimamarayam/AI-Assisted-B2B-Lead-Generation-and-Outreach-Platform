@@ -59,7 +59,7 @@ class Message(Base, TenantMixin):
     to_email: Mapped[str] = mapped_column(String(254), default="")
     subject: Mapped[str] = mapped_column(Text, default="")
     body: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[str] = mapped_column(String(20), default="Queued")  # Queued | Sending | Sent | Failed | Blocked
+    status: Mapped[str] = mapped_column(String(20), default="Queued")  # Queued | Sending | Sent | Failed | Blocked | Bounced
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

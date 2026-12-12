@@ -1,5 +1,6 @@
 """Reply handling (M09): rules after a reply, and reading replies from the mailbox (Sprint 5.8, FR-M09-01)."""
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Callable
 
@@ -50,6 +51,38 @@ def match_sent_email(db, workspace_id: str, inc) -> Message | None:
     return None
 
 
+_BOUNCE_FROM = ("mailer-daemon@", "postmaster@")
+_BOUNCE_SUBJECT = ("delivery status notification", "undeliverable", "undelivered mail", "mail delivery failed",
+                   "delivery failure", "returned mail", "failure notice")
+
+
+def is_bounce(inc) -> bool:
+    return inc.from_email.startswith(_BOUNCE_FROM) or any(w in (inc.subject or "").lower() for w in _BOUNCE_SUBJECT)
+
+
+def mark_bounce(db, workspace_id: str, inc, own_address: str = "") -> Message | None:
+    """FR-M08-04: a bounce notice marks our sent email 'Bounced' and stops its follow-ups.
+    The notice names the failed address in its text ('wasn't delivered to x@y.com')."""
+    sent = None
+    ids = [i.strip() for i in [inc.in_reply_to, *inc.references] if i and i.strip()]
+    base = select(Message).where(Message.workspace_id == workspace_id, Message.direction == "out",
+                                 Message.status == "Sent")
+    if ids:
+        sent = db.scalar(base.where(Message.smtp_message_id.in_(ids)))
+    if not sent:
+        for addr in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", inc.text or ""):
+            if addr.lower() in (own_address.lower(), inc.from_email):
+                continue
+            sent = db.scalar(base.where(func.lower(Message.to_email) == addr.lower()).order_by(Message.sent_at.desc()))
+            if sent:
+                break
+    if sent:
+        sent.status, sent.error = "Bounced", f"Bounced: {(inc.subject or '')[:120]}"
+        cancel_followups(db, sent.company_id)
+        db.commit()
+    return sent
+
+
 def ingest(db, workspace_id: str, incoming: list, classifier=None, own_address: str = "") -> dict:
     """Turn new mailbox emails into labelled replies. Returns counts and the highest UID that is finished.
     Emails that answer none of our sent emails are ignored (newsletters, colleagues...)."""
@@ -59,6 +92,10 @@ def ingest(db, workspace_id: str, incoming: list, classifier=None, own_address: 
         if (own_address and inc.from_email == own_address.lower()) or \
                 db.scalar(select(Reply.id).where(Reply.workspace_id == workspace_id, Reply.source_id == key)):
             stats["ignored"] += 1
+            stats["last_uid"] = inc.uid
+            continue
+        if is_bounce(inc):
+            stats["bounced"] = stats.get("bounced", 0) + bool(mark_bounce(db, workspace_id, inc, own_address))
             stats["last_uid"] = inc.uid
             continue
         sent = match_sent_email(db, workspace_id, inc)

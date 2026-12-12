@@ -96,3 +96,17 @@ def test_parse_and_strip_quoted_original():
     assert inc.references == ["<000@x>", "<123@nexasoft>"]
     assert inc.text == "Yes, please send a proposal."
     assert reply_text("Thanks!\n> old line\nmore") == "Thanks!\nmore"
+
+
+def test_bounce_notice_marks_message_bounced_and_is_not_a_reply(client):
+    h, lead, m = sent_email(client)
+    box = FakeMailbox([Incoming(uid=5, from_email="mailer-daemon@googlemail.com",
+                                subject="Delivery Status Notification (Failure)", message_id="<b1@google>",
+                                text=f"Your message wasn't delivered to {TO} because the address couldn't be found.")])
+    result, last = run_check(box)
+    assert result["new_replies"] == 0 and last == 5
+    db = SessionLocal()
+    assert db.get(Message, m.id).status == "Bounced"
+    db.close()
+    assert client.get("/api/v1/replies", headers=h).json() == []
+    assert client.get("/api/v1/follow-ups", headers=h).json() == []
