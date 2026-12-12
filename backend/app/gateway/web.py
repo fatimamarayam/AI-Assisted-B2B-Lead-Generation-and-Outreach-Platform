@@ -35,9 +35,28 @@ def host_of(url: str) -> str:
     return (urlparse(url).hostname or "").lower()
 
 
+def is_private_host(h: str) -> bool:
+    """SSRF guard (security review, Dec 12): a lead's 'website' must never make the server fetch its own
+    network (localhost, Ollama on :11434, the router, cloud metadata 169.254.169.254)."""
+    import ipaddress
+    import socket
+    if not h or h == "localhost" or h.endswith((".local", ".internal", ".localhost")):
+        return True
+    try:
+        addrs = {ai[4][0] for ai in socket.getaddrinfo(h, None)}
+    except OSError:
+        return False  # unknown names are not fetched anyway
+    for a in addrs:
+        ip = ipaddress.ip_address(a.split("%")[0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast \
+                or ip.is_unspecified:
+            return True
+    return False
+
+
 def is_blocked(url: str) -> bool:
     h = host_of(url)
-    return any(h == d or h.endswith("." + d) for d in BLOCKED_DOMAINS)
+    return any(h == d or h.endswith("." + d) for d in BLOCKED_DOMAINS) or is_private_host(h)
 
 
 def _wait_turn(host: str) -> None:
@@ -76,6 +95,8 @@ def fetch_text(url: str) -> str | None:
             r = client.get(url)
         except httpx.HTTPError:
             return None
+        if any(is_blocked(str(x.url)) for x in [*r.history, r]):
+            return None  # a redirect into the local network or to LinkedIn is not followed
         if r.status_code in (401, 403, 429):
             raise SiteRefused(f"{host_of(url)} refused automated access (HTTP {r.status_code})")
         if r.status_code != 200 or "html" not in r.headers.get("content-type", ""):

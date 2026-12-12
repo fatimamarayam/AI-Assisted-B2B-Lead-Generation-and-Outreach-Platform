@@ -88,11 +88,15 @@ def get_score(lead_id: str, icp_id: str, db: Session = Depends(get_db),
 
 
 # ---------- Import (FR-M04-01..04) ----------
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 @router.post("/leads/import", response_model=ImportPreviewOut, status_code=201)
 async def upload_import(file: UploadFile = File(...), db: Session = Depends(get_db),
                         user: CurrentUser = Depends(current_user)):
-    content = await file.read()
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        from app.core.errors import AppError
+        raise AppError(413, "FILE_TOO_LARGE", "The file is larger than 5 MB.", "Split it into smaller files.")
     columns, rows = importer.parse_file(file.filename or "", content)
     sess = ImportSession(workspace_id=user.workspace_id, filename=file.filename, columns=columns, rows=rows)
     db.add(sess)

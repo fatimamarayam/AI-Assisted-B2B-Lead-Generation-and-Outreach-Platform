@@ -93,6 +93,12 @@ def stats(icp_id: str | None = None, db: Session = Depends(get_db), user: Curren
             "top_triggers": [{"type": t, "count": n} for t, n in triggers.most_common(5)]}
 
 
+def _safe(v):
+    """CSV/formula injection guard: a cell starting with = + - @ would run as a formula in Excel."""
+    v = "" if v is None else v
+    return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+
 @router.get("/leads-export.csv")
 def export_csv(icp_id: str | None = None, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
     ws = user.workspace_id
@@ -103,10 +109,10 @@ def export_csv(icp_id: str | None = None, db: Session = Depends(get_db), user: C
                 "FitScore", "Tier", "Completeness", "Top reasons"])
     for c in _companies(db, ws, None):
         r = score_company(c, icp) if icp else None
-        w.writerow([c.name, c.domain or "", c.industry or "", c.country or "", c.city or "", c.employees or "",
+        w.writerow([_safe(x) for x in [c.name, c.domain or "", c.industry or "", c.country or "", c.city or "", c.employees or "",
                     c.ownership or "", c.status, r.fit_score if r else "", r.tier if r else "",
                     f"{round(r.completeness * 100)}%" if r else "",
-                    "; ".join(f"{x.direction}{x.detail}" for x in r.reasons) if r else ""])
+                    "; ".join(f"{x.direction}{x.detail}" for x in r.reasons) if r else ""]])
     buf.seek(0)
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
                              headers={"Content-Disposition": "attachment; filename=leadora_leads.csv"})

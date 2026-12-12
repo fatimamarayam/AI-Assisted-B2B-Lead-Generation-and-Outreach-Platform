@@ -9,7 +9,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Leadora API"
     database_url: str = "postgresql+psycopg2://leadora:leadora@localhost:5432/leadora"
-    jwt_secret: str = "change-me-in-.env"
+    jwt_secret: str = "change-me-in-.env"  # replaced by get_settings() when left as is
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24  # FR-M01-03: 24 hours
     max_failed_logins: int = 5  # FR-M01-04
@@ -39,6 +39,25 @@ class Settings(BaseSettings):
     llm_timeout_s: int = 300
 
 
+DEFAULT_JWT_SECRET = "change-me-in-.env"
+
+
+def _own_secret() -> str:
+    """Never sign tokens with the public default secret: anyone reading GitHub could forge a login.
+    Without JWT_SECRET in .env, a random secret is made once and kept in backend/.jwt_secret (git-ignored)."""
+    import secrets
+    from pathlib import Path
+    f = Path(__file__).resolve().parents[2] / ".jwt_secret"
+    if f.exists() and len(f.read_text().strip()) >= 32:
+        return f.read_text().strip()
+    value = secrets.token_urlsafe(48)
+    f.write_text(value)
+    return value
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    s = Settings()
+    if s.jwt_secret == DEFAULT_JWT_SECRET:
+        s.jwt_secret = _own_secret()
+    return s

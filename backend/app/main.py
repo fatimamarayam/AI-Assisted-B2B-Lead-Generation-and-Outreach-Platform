@@ -21,6 +21,17 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_cr
                    allow_methods=["*"], allow_headers=["*"])
 app.add_exception_handler(AppError, app_error_handler)
 
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    """OWASP secure headers (security review, Dec 12)."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
 for r in (auth_router, profile_router, icp_router, leads_router, research_router, outreach_router,
           campaigns_router, replies_router, dashboard_router, public_router):
     app.include_router(r, prefix="/api/v1")

@@ -5,3 +5,5 @@ __pycache__/
 node_modules/
 dist/
 .pytest_cache/
+.jwt_secret
+backend/.jwt_secret
