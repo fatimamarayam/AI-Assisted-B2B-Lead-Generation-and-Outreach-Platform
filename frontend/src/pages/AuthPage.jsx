@@ -39,7 +39,7 @@ export default function AuthPage({ mode }) {
           <div className="relative mt-1">
             <input className="input pr-16" type={show ? 'text' : 'password'} autoComplete={isRegister ? 'new-password' : 'current-password'}
               value={form.password} onChange={set('password')} required minLength={isRegister ? 8 : undefined} aria-describedby={isRegister ? 'pw-hint' : undefined} />
-            <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 text-xs text-slate hover:text-teal" onClick={() => setShow(!show)}
+            <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs text-slate hover:text-teal" onClick={() => setShow(!show)}
               aria-pressed={show}>{show ? 'Hide' : 'Show'}</button>
           </div>
         </label>

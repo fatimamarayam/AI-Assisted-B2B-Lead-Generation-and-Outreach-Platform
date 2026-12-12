@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, setToken } from '../api'
 import { LiveProvider, useLive } from './live'
 
@@ -19,16 +19,28 @@ function Shell() {
   const [me, setMe] = useState(null)
   const navigate = useNavigate()
   const { counts, busy } = useLive()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const location = useLocation()
+  useEffect(() => { setMenuOpen(false) }, [location.pathname])  // close the mobile menu after navigating
   useEffect(() => { api('/me').then(setMe).catch(() => navigate('/login')) }, [navigate])
 
   const logout = () => { setToken(null); localStorage.removeItem('leadora_jobs'); navigate('/login') }
 
   return (
-    // Three columns: fixed sidebar | fixed-width content | free space (left empty on purpose).
-    <div className="grid min-h-screen grid-cols-[15rem_minmax(0,68rem)_1fr]">
+    // Desktop: three columns (fixed sidebar | content | free space). Phone/tablet: top bar + slide-in menu.
+    <div className="min-h-screen lg:grid lg:grid-cols-[15rem_minmax(0,68rem)_1fr]">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-lime focus:px-3 focus:py-2 focus:text-teal">
         Skip to content</a>
-      <aside className="sticky top-0 flex h-screen flex-col bg-teal px-4 py-6 text-white">
+      <header className="sticky top-0 z-30 flex items-center justify-between bg-teal px-4 py-3 text-white lg:hidden">
+        <div className="flex items-center gap-2 font-bold"><img src="/leadora_icon.svg" alt="" className="h-6 w-6" />Leadora<span className="-ml-2 text-lime">.</span></div>
+        <button type="button" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-controls="main-menu"
+          className="flex h-11 w-11 items-center justify-center rounded-md hover:bg-white/10" aria-label={menuOpen ? 'Close menu' : 'Open menu'}>
+          <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            {menuOpen ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}</svg>
+        </button>
+      </header>
+      {menuOpen && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
+      <aside id="main-menu" className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-teal px-4 py-6 text-white transition-transform lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:w-auto lg:translate-x-0 ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="mb-6 flex items-center gap-2 px-2 text-lg font-bold tracking-tight">
           <img src="/leadora_icon.svg" alt="" className="h-7 w-7" /><span>Leadora<span className="text-lime">.</span></span>
         </div>
@@ -64,12 +76,12 @@ function Shell() {
               <div className="truncate font-semibold text-white">{me.name}</div>
               <div className="truncate text-white/55">{me.workspace_name} · {me.role}</div>
             </div>
-            <button onClick={logout} className="rounded px-1 text-white/70 hover:text-white">Log out</button>
+            <button onClick={logout} className="rounded px-2 py-1.5 text-white/70 hover:bg-white/10 hover:text-white">Log out</button>
           </div>
         )}
       </aside>
-      <main id="main" tabIndex={-1} className="min-w-0 border-r border-slate/10 bg-white/40 px-10 py-8 outline-none"><Outlet /></main>
-      <div aria-hidden="true" />
+      <main id="main" tabIndex={-1} className="min-w-0 border-r border-slate/10 bg-white/40 px-4 py-6 outline-none sm:px-6 lg:px-10 lg:py-8"><Outlet /></main>
+      <div aria-hidden="true" className="hidden lg:block" />
     </div>
   )
 }

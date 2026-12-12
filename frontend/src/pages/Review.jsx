@@ -81,7 +81,7 @@ export default function Review() {
           <div role="tablist" aria-label="Filter drafts" className="flex flex-wrap gap-1 p-1">
             {FILTERS.map(([v, l]) => (
               <button key={v} role="tab" aria-selected={filter === v} onClick={() => setFilter(v)}
-                className={`rounded-full px-2 py-0.5 text-xs ${filter === v ? 'bg-teal text-white' : 'bg-mist text-teal hover:bg-mist/70'}`}>{l}</button>
+                className={`rounded-full px-3 py-1 text-xs min-h-6 ${filter === v ? 'bg-teal text-white' : 'bg-mist text-teal hover:bg-mist/70'}`}>{l}</button>
             ))}
           </div>
           {!loaded && <p className="p-2 text-sm text-slate"><Spinner /> Loading…</p>}

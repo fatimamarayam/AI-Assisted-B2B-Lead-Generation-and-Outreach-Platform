@@ -169,8 +169,8 @@ export default function Leads() {
     <div>
       <PageHeader title="Leads" subtitle="Add companies, research them with AI and see how well each one fits your ICP."
         actions={<>
-          <label className="flex items-center gap-2 text-sm text-slate">Score against
-            <select className="input w-auto" value={icpId} onChange={(e) => setIcpId(e.target.value)} aria-label="ICP used for scoring">
+          <label className="flex w-full min-w-0 items-center sm:w-auto gap-2 text-sm text-slate">Score against
+            <select className="input min-w-0 flex-1 sm:w-auto sm:flex-none" value={icpId} onChange={(e) => setIcpId(e.target.value)} aria-label="ICP used for scoring">
               {icps.length === 0 && <option value="">No ICP yet</option>}
               {icps.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
             </select>
@@ -256,7 +256,7 @@ export default function Leads() {
                 <table className="w-full text-sm">
                   <thead className="bg-mist/60">
                     <tr>
-                      <th className="th w-10"><input type="checkbox" aria-label="Select all visible leads" checked={allChecked}
+                      <th className="th w-10"><input type="checkbox" className="h-4 w-4 accent-teal" aria-label="Select all visible leads" checked={allChecked}
                         onChange={() => setSelected(allChecked ? [] : visible.map((l) => l.id))} /></th>
                       <th className="th">Company</th><th className="th">Location</th><th className="th">Status</th>
                       <th className="th w-36">Fit score</th><th className="th">Tier</th><th className="th">Data</th>
@@ -268,7 +268,7 @@ export default function Leads() {
                       const s = scores[l.id]
                       return (
                         <tr key={l.id} className={`border-t border-slate/10 hover:bg-mist/40 ${selected.includes(l.id) ? 'bg-lime/10' : ''}`}>
-                          <td className="td"><input type="checkbox" aria-label={`Select ${l.name}`} checked={selected.includes(l.id)} onChange={() => toggle(l.id)} /></td>
+                          <td className="td"><input type="checkbox" className="h-4 w-4 accent-teal" aria-label={`Select ${l.name}`} checked={selected.includes(l.id)} onChange={() => toggle(l.id)} /></td>
                           <td className="td">
                             <button className="text-left font-semibold hover:underline" onClick={() => openDetail(l)}>{l.name}</button>
                             <div className="text-xs text-slate">{l.origin === 'Discovered' && <Badge value="Discovered" className="mr-1" />}{l.domain || 'no website'}{l.industry ? ` · ${l.industry}` : ''}</div>

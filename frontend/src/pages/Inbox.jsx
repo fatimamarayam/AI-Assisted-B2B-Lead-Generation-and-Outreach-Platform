@@ -78,7 +78,7 @@ export default function Inbox() {
               : replies.map((r) => (
                 <article key={r.id} className="border-t border-slate/10 pt-3 text-sm">
                   <div className="flex items-center justify-between gap-2"><span><b>{r.company_name}</b>{r.source === 'inbox' && <span className="ml-2 rounded bg-mist px-1.5 text-xs text-teal">from mailbox</span>}<span className="ml-2 text-xs text-slate">{new Date(r.created_at).toLocaleString()}</span></span>
-                    <select aria-label={`Label for ${r.company_name}'s reply`} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STYLE[r.label]}`} value={r.label} onChange={(e) => relabel(r, e.target.value)}>
+                    <select aria-label={`Label for ${r.company_name}'s reply`} className={`rounded-full px-2 py-1 text-xs font-semibold ${STYLE[r.label]}`} value={r.label} onChange={(e) => relabel(r, e.target.value)}>
                       {LABELS.map((l) => <option key={l}>{l}</option>)}</select></div>
                   <p className="mt-1 whitespace-pre-wrap">{r.text}</p>
                   <p className="mt-1 text-xs text-slate">{r.overridden ? 'Label set by you' : `AI is ${Math.round(r.confidence * 100)}% sure: ${r.rationale}`}</p>
