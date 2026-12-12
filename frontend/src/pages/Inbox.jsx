@@ -35,8 +35,15 @@ export default function Inbox() {
   async function checkNow() {
     setChecking(true)
     try {
+      const before = new Set(replies.map((x) => x.id))
       const r = await api('/inbox/check', { method: 'POST' })
+      if (r.error) { toast(`Could not read the mailbox: ${r.error}`, 'error'); return }
       toast(r.new_replies ? `${r.new_replies} new repl${r.new_replies === 1 ? 'y' : 'ies'} found and labelled.` : 'Mailbox checked: no new replies.')
+      // FR-M09-06: call out interested prospects right away
+      if (r.new_replies) {
+        const hot = (await api('/replies')).filter((x) => !before.has(x.id) && x.label === 'Interested')
+        if (hot.length) toast(`🎉 ${hot.map((x) => x.company_name || x.from_email).join(', ')} ${hot.length === 1 ? 'is' : 'are'} interested! They are now at the top of your Leads list.`)
+      }
       load(); bump()
     } catch (err) { toast(err.message, 'error') } finally { setChecking(false) }
   }

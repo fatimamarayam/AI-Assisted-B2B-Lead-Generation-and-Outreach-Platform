@@ -36,6 +36,8 @@ const BADGE = {
   Rejected: 'bg-red-100 text-red-800', Failed: 'bg-red-100 text-red-800', Generating: 'bg-slate/15 text-slate',
   Sent: 'bg-teal/10 text-teal', Queued: 'bg-slate/15 text-slate', Running: 'bg-sky-100 text-sky-900', Done: 'bg-teal/10 text-teal',
   Active: 'bg-teal/10 text-teal', Archived: 'bg-slate/15 text-slate',
+  Interested: 'bg-lime text-teal', Closed: 'bg-slate/15 text-slate', Bounced: 'bg-red-100 text-red-800',
+  Discovered: 'bg-violet-100 text-violet-900',
 }
 const LABEL = { NeedsFix: 'Needs fix', ReadyForReview: 'Ready for review' }
 export function Badge({ value, className = '' }) {

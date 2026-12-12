@@ -73,6 +73,9 @@ export default function Leads() {
   // FR-M06-07: filter by tier, country, city, industry, status and completeness
   const [flt, setFlt] = useState({ country: '', city: '', industry: '', status: '', minComplete: '' })
   const [history, setHistory] = useState(null)
+  // FR-M04-05: find new companies that match the ICP
+  const [showFind, setShowFind] = useState(false)
+  const [findLimit, setFindLimit] = useState(10)
 
   const load = useCallback(() => api('/leads').then((l) => { setLeads(l); setLoaded(true) })
     .catch((e) => toast(e.message, 'error')), [toast])
@@ -91,6 +94,16 @@ export default function Leads() {
       startJob(j, label)
       toast(`${label === 'Drafting' ? 'Drafting' : 'Research'} started for ${selected.length} lead(s). It runs in the background.`)
       setSelected([]); load()
+    } catch (err) { toast(err.message, 'error') }
+  }
+
+  async function discover(e) {
+    e.preventDefault()
+    try {
+      const j = await api('/discover', { method: 'POST', body: { limit: Number(findLimit) } })
+      startJob(j, 'Discovering')
+      toast('Searching the web for companies that match your ICP. It runs in the background.')
+      setShowFind(false)
     } catch (err) { toast(err.message, 'error') }
   }
 
@@ -131,7 +144,9 @@ export default function Leads() {
     .filter((l) => (!flt.country || l.country === flt.country) && (!flt.city || l.city === flt.city)
       && (!flt.industry || l.industry === flt.industry) && (!flt.status || l.status === flt.status)
       && (!flt.minComplete || (scores[l.id]?.completeness ?? 0) * 100 >= Number(flt.minComplete)))
-    .sort((a, b) => (scores[b.id]?.fit_score ?? -1) - (scores[a.id]?.fit_score ?? -1))
+    // FR-M09-06: interested leads first, then best fit
+    .sort((a, b) => ((b.status === 'Interested') - (a.status === 'Interested'))
+      || ((scores[b.id]?.fit_score ?? -1) - (scores[a.id]?.fit_score ?? -1)))
   const allChecked = visible.length > 0 && visible.every((l) => selected.includes(l.id))
   const score = detail && scores[detail.id]
 
@@ -160,10 +175,26 @@ export default function Leads() {
               {icps.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
             </select>
           </label>
+          <button className="btn-ghost" onClick={() => setShowFind(!showFind)} aria-expanded={showFind} disabled={busy || !icps.length}
+            title={icps.length ? 'Search the web for new companies that match your ICP' : 'Create an ICP first'}>Find new leads</button>
           <button className="btn" onClick={() => setShowAdd(!showAdd)} aria-expanded={showAdd}>{showAdd ? 'Close form' : '+ Add lead'}</button>
         </>} />
 
       <div className="space-y-6">
+        {showFind && (
+          <form onSubmit={discover} className="card flex flex-wrap items-end gap-3" aria-label="Find new leads">
+            <div className="min-w-60 flex-1">
+              <h2 className="font-semibold">Find new leads</h2>
+              <p className="hint">Leadora searches the web using your ICP (industries and cities) and adds companies it has not seen before. They get a "Discovered" badge. Research them next.</p>
+            </div>
+            <label className="label">How many (1 to 50)
+              <input className="input mt-1 w-28" type="number" min="1" max="50" required value={findLimit}
+                onChange={(e) => setFindLimit(e.target.value)} autoFocus /></label>
+            <button className="btn" disabled={busy}>Start search</button>
+            <button type="button" className="btn-ghost" onClick={() => setShowFind(false)}>Cancel</button>
+          </form>
+        )}
+
         {showAdd && (
           <form onSubmit={add} className="card space-y-4" aria-label="Add a lead">
             <h2 className="font-semibold">Add a lead</h2>
@@ -240,7 +271,7 @@ export default function Leads() {
                           <td className="td"><input type="checkbox" aria-label={`Select ${l.name}`} checked={selected.includes(l.id)} onChange={() => toggle(l.id)} /></td>
                           <td className="td">
                             <button className="text-left font-semibold hover:underline" onClick={() => openDetail(l)}>{l.name}</button>
-                            <div className="text-xs text-slate">{l.domain || 'no website'}{l.industry ? ` · ${l.industry}` : ''}</div>
+                            <div className="text-xs text-slate">{l.origin === 'Discovered' && <Badge value="Discovered" className="mr-1" />}{l.domain || 'no website'}{l.industry ? ` · ${l.industry}` : ''}</div>
                           </td>
                           <td className="td">{[l.city, l.country].filter(Boolean).join(', ') || <span className="text-slate">unknown</span>}</td>
                           <td className="td"><Badge value={l.status} /></td>
@@ -261,6 +292,7 @@ export default function Leads() {
         <Drawer title={detail.name} onClose={() => setDetail(null)}>
           <div className="space-y-6 text-sm">
             <div className="flex flex-wrap gap-2"><Badge value={detail.status} /><Badge value={score?.tier} />
+              {detail.origin === 'Discovered' && <Badge value="Discovered" />}
               {detail.domain && <a className="text-xs underline" href={`https://${detail.domain}`} target="_blank" rel="noreferrer">{detail.domain} ↗</a>}</div>
             {score && (
               <section>

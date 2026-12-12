@@ -116,6 +116,45 @@ export default function Dashboard() {
             )) : <p className="text-sm text-slate">None yet. Research some leads to find news like expansions or new hires.</p>}
           </section>
           <section className="card">
+            <h2 className="mb-3 font-semibold">Fit score spread</h2>
+            {stats?.score_histogram?.some((b) => b.count) ? (() => {
+              const top = Math.max(1, ...stats.score_histogram.map((b) => b.count))
+              return (
+                <div className="flex h-32 items-end gap-1" role="img"
+                  aria-label={`Fit scores: ${stats.score_histogram.filter((b) => b.count).map((b) => `${b.range}: ${b.count}`).join(', ')}`}>
+                  {stats.score_histogram.map((b) => (
+                    <div key={b.range} className="flex flex-1 flex-col items-center justify-end" title={`${b.range}: ${b.count} lead(s)`}>
+                      <span className="text-[10px] text-slate">{b.count || ''}</span>
+                      <div className="w-full rounded-t bg-teal" style={{ height: `${(b.count / top) * 100}%`, minHeight: b.count ? 2 : 0 }} />
+                      <span className="mt-1 text-[10px] text-slate">{b.range.split('-')[0]}</span>
+                    </div>
+                  ))}
+                </div>)
+            })() : <p className="text-sm text-slate">No scored leads yet.</p>}
+          </section>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-3">
+          <section className="card md:col-span-2">
+            <h2 className="mb-3 font-semibold">Campaign results</h2>
+            {stats?.campaigns?.length ? (
+              <table className="w-full text-sm">
+                <thead><tr className="text-left text-xs uppercase tracking-wide text-slate">
+                  <th className="pb-2">Campaign</th><th className="pb-2 text-right">Sent</th><th className="pb-2 text-right">Replied</th>
+                  <th className="pb-2 text-right">Reply rate</th><th className="pb-2 text-right">Positive</th></tr></thead>
+                <tbody>
+                  {stats.campaigns.map((c) => (
+                    <tr key={c.campaign_id || c.name} className="border-t border-slate/10">
+                      <td className="py-1.5">{c.name}</td><td className="text-right">{c.sent}</td><td className="text-right">{c.replied}</td>
+                      <td className="text-right font-semibold">{Math.round(c.reply_rate * 100)}%</td>
+                      <td className="text-right">{Math.round(c.positive_reply_rate * 100)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <p className="text-sm text-slate">No campaign emails sent yet. <Link className="underline" to="/campaigns">Open campaigns</Link></p>}
+          </section>
+          <section className="card">
             <h2 className="mb-3 font-semibold">Follow-ups due today</h2>
             {due.length ? due.map((f) => <div key={f.id} className="text-sm">{f.company_name} <span className="text-slate">(step {f.step})</span></div>)
               : <p className="text-sm text-slate">Nothing due today.</p>}
