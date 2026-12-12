@@ -19,7 +19,10 @@ export async function api(path, { method = 'GET', body } = {}) {
   if (!res.ok) {
     const msg = data?.error?.message || data?.detail?.[0]?.msg || 'Something went wrong.'
     const hint = data?.error?.hint
-    throw new Error(hint ? `${msg} ${hint}` : msg)
+    const err = new Error(hint ? `${msg} ${hint}` : msg)
+    err.status = res.status
+    err.code = data?.error?.code
+    throw err
   }
   return data
 }
