@@ -61,6 +61,22 @@ def start_research(data: ResearchIn, background: BackgroundTasks, db: Session = 
     return job
 
 
+class DiscoverIn(BaseModel):
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+@router.post("/discover", response_model=JobOut, status_code=202)
+def start_discovery(data: DiscoverIn, background: BackgroundTasks, db: Session = Depends(get_db),
+                    user: CurrentUser = Depends(current_user), tools: ResearchTools = Depends(get_tools)):
+    """FR-M04-05: find up to `limit` new companies that match the default ICP."""
+    from app.modules.research.discovery import run_discover_job
+    job = Job(workspace_id=user.workspace_id, type="discover", total=data.limit, items={})
+    db.add(job)
+    db.commit()
+    background.add_task(run_discover_job, job.id, user.workspace_id, data.limit, tools.search)
+    return job
+
+
 @router.get("/jobs/{job_id}", response_model=JobOut)
 def get_job(job_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
     job = db.scalar(select(Job).where(Job.id == job_id, Job.workspace_id == user.workspace_id))

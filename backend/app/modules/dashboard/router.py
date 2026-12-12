@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.deps import CurrentUser, current_user
-from app.modules.campaigns.models import CampaignLead, Message
+from app.modules.campaigns.models import Campaign, CampaignLead, Message
 from app.modules.leads.models import Company
 from app.modules.outreach.models import EmailDraft
 from app.modules.replies.models import Reply
@@ -73,7 +73,21 @@ def stats(icp_id: str | None = None, db: Session = Depends(get_db), user: Curren
             buckets[min(int(r.fit_score // 10), 9)] += 1
     triggers = Counter(f.event_type or "other" for f in db.scalars(
         select(Fact).where(Fact.workspace_id == ws, Fact.field == "trigger_event")))
-    return {"icp_id": icp.id if icp else None,
+    # FR-M10-03: reply rate and positive reply rate per campaign
+    sent_by: dict[str, set] = {}
+    for m in db.scalars(select(Message).where(Message.workspace_id == ws, Message.status == "Sent")):
+        if m.campaign_id:
+            sent_by.setdefault(m.campaign_id, set()).add(m.company_id)
+    replies = list(db.scalars(select(Reply).where(Reply.workspace_id == ws)))
+    per_campaign = []
+    for camp in db.scalars(select(Campaign).where(Campaign.workspace_id == ws)):
+        sent = sent_by.get(camp.id, set())
+        replied = {r.company_id for r in replies if r.company_id in sent}
+        positive = {r.company_id for r in replies if r.company_id in sent and r.label == "Interested"}
+        per_campaign.append({"campaign_id": camp.id, "name": camp.name, "sent": len(sent), "replied": len(replied),
+                             "reply_rate": round(len(replied) / len(sent), 3) if sent else 0.0,
+                             "positive_reply_rate": round(len(positive) / len(sent), 3) if sent else 0.0})
+    return {"icp_id": icp.id if icp else None, "campaigns": per_campaign,
             "tiers": {t: tiers.get(t, 0) for t in ("Hot", "Warm", "Cold", "Disqualified")},
             "score_histogram": [{"range": f"{i * 10}-{i * 10 + 9 if i < 9 else 100}", "count": n} for i, n in enumerate(buckets)],
             "top_triggers": [{"type": t, "count": n} for t, n in triggers.most_common(5)]}

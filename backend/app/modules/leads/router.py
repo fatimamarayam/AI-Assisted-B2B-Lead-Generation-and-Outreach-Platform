@@ -39,7 +39,10 @@ def add_lead(data: LeadIn, db: Session = Depends(get_db), user: CurrentUser = De
 def list_leads(page: int = 1, size: int = 50, db: Session = Depends(get_db),
                user: CurrentUser = Depends(current_user)):
     size = max(1, min(size, 200))
-    return CompanyRepo(db, user.workspace_id).list(offset=(max(page, 1) - 1) * size, limit=size)
+    from sqlalchemy import case
+    q = (select(Company).where(Company.workspace_id == user.workspace_id)
+         .order_by(case((Company.status == "Interested", 0), else_=1), Company.created_at))  # FR-M09-06: Interested on top
+    return list(db.scalars(q.offset((max(page, 1) - 1) * size).limit(size)))
 
 
 @router.get("/leads/{lead_id}", response_model=LeadOut)
