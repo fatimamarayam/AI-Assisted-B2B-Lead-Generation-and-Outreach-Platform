@@ -90,3 +90,10 @@ def test_default_jwt_secret_is_never_used(monkeypatch):
         monkeypatch.delenv("JWT_SECRET")
         monkeypatch.setenv("JWT_SECRET", "test-secret")
         config.get_settings.cache_clear()
+
+
+def test_secrets_saved_under_the_old_default_key_still_decrypt():
+    from app.core import crypto
+    from app.core.config import DEFAULT_JWT_SECRET
+    old = crypto._fernet(DEFAULT_JWT_SECRET).encrypt(b"smtp-pass").decode()
+    assert crypto.decrypt(old) == "smtp-pass" and crypto.decrypt(crypto.encrypt("x")) == "x"
