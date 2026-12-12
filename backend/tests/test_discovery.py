@@ -65,3 +65,12 @@ def test_stats_has_per_campaign_rates(client):
     client.post("/api/v1/campaigns", headers=h, json={"name": "Q1 UAE"})
     st = client.get("/api/v1/dashboard/stats", headers=h).json()
     assert st["campaigns"] and st["campaigns"][0]["name"] == "Q1 UAE" and st["campaigns"][0]["reply_rate"] == 0.0
+
+
+def test_discovered_names_are_company_names_not_page_titles():
+    w = ["hospital", "health"]
+    hit = lambda t, u: candidate({"title": t, "url": u, "snippet": "hospital in Abu Dhabi"}, w)  # noqa: E731
+    assert hit("Our Network | Dubai Health", "https://dubaihealth.ae/network")["name"] == "Dubai Health"
+    assert hit("Your Health Journey Starts Here", "https://uhs.ae/")["name"] == "UHS"
+    assert hit("Sheikh Shakhbout Medical City - Abu Dhabi hospital", "https://www.ssmc.ae/")["name"] == \
+        "Sheikh Shakhbout Medical City"

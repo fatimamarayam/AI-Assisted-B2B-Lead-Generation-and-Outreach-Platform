@@ -73,14 +73,35 @@ def candidate(hit: dict, words: list[str], places: list[str] | None = None) -> d
     if places and not any(re.search(r"\b" + re.escape(p) + r"\b", where) for p in places) \
             and not (("uae" in places or "united arab emirates" in places) and h.endswith(".ae")):
         return None
-    parts = [p.strip() for p in SPLIT_TITLE.split(title) if p.strip()]
-    name = next((p for p in parts if 2 < len(p) <= 60 and not re.match(r"(?i)^(home|welcome|about us)\b", p)), "")
-    name = re.sub(r"(?i)^(welcome to|home)\s+", "", name).strip()
-    tokens = re.findall(r"[a-z0-9&.]+", name.lower())
-    if not tokens or all(t in GENERIC_WORDS or t in {"in", "of", "uae", "dubai", "best"} for t in tokens):
-        return None  # "Hospital in Dubai" is a description, not a company name
     domain = h[4:] if h.startswith("www.") else h
+    parts = [re.sub(r"(?i)^(welcome to|home)\s+", "", p.strip()).strip() for p in SPLIT_TITLE.split(title) if p.strip()]
+    name = name_from(parts, domain)
+    tokens = re.findall(r"[a-z0-9&.]+", name.lower())
+    by_domain = re.sub(r"[^a-z0-9]", "", name.lower()) in domain.replace("-", "") or name.isupper()
+    if not by_domain and (not tokens or all(t in GENERIC_WORDS or t in {"in", "of", "uae", "dubai", "best"} for t in tokens)):
+        return None  # "Hospital in Dubai" is a description, not a company name
     return {"name": name, "domain": domain, "snippet": snippet[:300]}
+
+
+SLOGAN = re.compile(r"(?i)^(our|your|we|welcome|home|about|discover|find|book|get|the best|best|caring|leading|"
+                    r"excellence|quality|world|start|official)\b|\b(starts? here|for you|with us|near you)\b")
+
+
+def name_from(parts: list[str], domain: str) -> str:
+    """The company name from a page title: the part that matches the domain ('Reem Hospital' for
+    reemhospital.com, 'Sheikh Shakhbout Medical City' for ssmc.ae by its initials). A slogan such as
+    'Your Health Journey Starts Here' is never a name; then the domain itself names the company (laptop test)."""
+    stem = domain.split(".")[0].lower()
+    ok = [p for p in parts if 2 < len(p) <= 60 and not SLOGAN.search(p)]
+    for p in ok:
+        compact = re.sub(r"[^a-z0-9]", "", p.lower())
+        initials = "".join(w[0] for w in re.findall(r"[A-Za-z]+", p) if w[0].isupper()).lower()
+        if compact and (compact in stem or stem in compact or initials == stem or
+                        (len(stem) >= 3 and initials.startswith(stem))):
+            return p
+    if len(stem) <= 5:
+        return stem.upper()  # seha.ae -> SEHA, uhs.ae -> UHS
+    return ok[0] if ok else stem.title()
 
 
 def discover(db, workspace_id: str, limit: int, search, pause: float = 1.0, on_add=None) -> list[Company]:
