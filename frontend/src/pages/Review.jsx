@@ -139,13 +139,13 @@ export default function Review() {
             {current.status === 'Sent' && <p className="rounded-md bg-teal/10 p-3 text-sm text-teal">This email was sent. Replies are logged in the Inbox.</p>}
           </div>
         ) : (
-          <div className="card"><EmptyState title="Select an email" text="Pick a draft on the left to read it, check its facts and approve, edit, regenerate or reject it." /></div>
+          <div className="card"><EmptyState title="Select an email" text="Pick a draft from the list to read it, check its facts and approve, edit, regenerate or reject it." /></div>
         )}
 
         <div className="card space-y-4 text-sm">
           <section>
             <h3 className="mb-2 font-semibold">Facts used</h3>
-            {!current ? <p className="text-slate">-</p> : used.length === 0 ? <p className="text-slate">No researched fact is used in this email.</p> : used.map((f) => (
+            {!current ? <p className="text-slate">The facts an email relies on show here when you open it.</p> : used.length === 0 ? <p className="text-slate">No researched fact is used in this email.</p> : used.map((f) => (
               <div key={f.id} className="mb-2 rounded-md border border-slate/10 p-2">
                 <div className="text-xs uppercase tracking-wide text-slate">{f.field.replaceAll('_', ' ')}</div>
                 <div>{f.value}</div>

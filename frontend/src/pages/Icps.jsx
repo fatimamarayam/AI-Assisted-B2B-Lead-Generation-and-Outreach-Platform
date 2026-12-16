@@ -64,7 +64,7 @@ export default function Icps() {
           <div key={icp.id} className="card">
             <div className="flex items-center justify-between gap-3">
               <button className="flex-1 text-left" aria-expanded={open === icp.id} onClick={() => setOpen(open === icp.id ? null : icp.id)}>
-                <span aria-hidden="true" className="mr-2 inline-block w-3 text-slate">{open === icp.id ? 'â–¾' : 'â–¸'}</span>
+                <span aria-hidden="true" className="mr-2 inline-block w-3 text-slate">{open === icp.id ? '▾' : '▸'}</span>
                 <span className="font-semibold">{icp.name}</span>
                 {icp.is_default && <span className="ml-2 rounded-full bg-mist px-2 py-0.5 text-xs">default</span>}
                 <span className="ml-2 text-xs text-slate">version {icp.version}</span>
@@ -79,7 +79,7 @@ export default function Icps() {
                   {icp.attributes.map((a) => (
                     <tr key={a.field} className="border-t border-slate/10">
                       <td className="py-1">{FIELDS[a.field]?.label || a.label || a.field}</td>
-                      <td>{a.kind === 'range' ? `${a.min ?? 'â€¦'} to ${a.max ?? 'â€¦'}` : [...a.values, ...a.countries].join(', ')}</td>
+                      <td>{a.kind === 'range' ? `${a.min ?? '…'} to ${a.max ?? '…'}` : [...a.values, ...a.countries].join(', ')}</td>
                       <td>{a.weight}</td>
                     </tr>
                   ))}
