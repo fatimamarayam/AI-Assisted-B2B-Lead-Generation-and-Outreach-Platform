@@ -56,7 +56,7 @@ _COMMON = {
     "innovative", "modern", "offering", "offerings", "operational", "organisations", "organizations", "partner",
     "particularly", "provide", "providers", "providing", "quality", "services", "software", "solutions",
     "specialise", "specialize", "support", "systems", "tailored", "teams", "their", "these", "those", "through",
-    "which", "while", "would", "years",
+    "which", "while", "would", "years", "yours", "theirs", "ours",
     # sector words a seller to this industry may always use
     "hospital", "clinic", "healthcare", "health", "medical", "patient", "provider", "doctor", "nurse",
 }

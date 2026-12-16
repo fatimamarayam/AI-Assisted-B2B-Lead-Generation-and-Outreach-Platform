@@ -398,3 +398,12 @@ def test_l8_temperature_is_not_a_staff_count():
                           "rakhospital.com") is None
     assert plausible_employees("1,200 staff", "Our team of over 1,200 staff serves patients.")
     assert plausible_employees("7519", "The group has 7,519 employees across the UAE.")
+
+
+def test_hospitals_like_yours_is_not_a_seller_claim():
+    # Found in the lab demo: "helping hospitals like yours" was flagged as the seller claiming 'yours'.
+    body = ("Lab Demo Software House specializes in custom software development and healthcare data integration, "
+            "helping hospitals like yours connect their systems.")
+    facts = ["Medcare is a hospital group. Find the one nearest yours."]
+    seller = ["Custom software development", "Healthcare data integration"]
+    assert check_sender_claims(body, facts, seller, "Lab Demo Software House") == []
