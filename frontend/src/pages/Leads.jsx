@@ -224,16 +224,16 @@ export default function Leads() {
       <div className="space-y-6">
         <section aria-label="Add leads">
           <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate">Add leads</h2>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
             {[['manual', '✎', 'Add manually', 'Type one company. Only the name is needed.'],
               ['import', '⇪', 'Upload CSV / Excel', 'Import up to 1,000 companies from a file.'],
               ['agent', '✦', 'Let the AI agent find leads', icps.length ? 'Leadora searches the web for companies that match your ICP.' : 'Create an ICP first, then the agent can search for you.']]
               .map(([k, icon, title, text]) => (
                 <button key={k} type="button" onClick={() => setMode(mode === k ? '' : k)} aria-pressed={mode === k}
                   disabled={k === 'agent' && (!icps.length || busy)}
-                  className={`card flex items-start gap-3 p-4 text-left transition hover:border-teal/40 disabled:cursor-not-allowed disabled:opacity-60 ${mode === k ? 'border-teal ring-2 ring-teal/20' : ''}`}>
+                  className={`card flex flex-col items-center gap-2 p-3 text-center transition sm:flex-row sm:items-start sm:gap-3 sm:p-4 sm:text-left hover:border-teal/40 disabled:cursor-not-allowed disabled:opacity-60 ${mode === k ? 'border-teal ring-2 ring-teal/20' : ''}`}>
                   <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg ${mode === k ? 'bg-lime' : 'bg-mist'}`} aria-hidden="true">{icon}</span>
-                  <span><span className="block font-semibold">{title}</span><span className="block text-xs text-slate">{text}</span></span>
+                  <span><span className="block text-xs font-semibold sm:text-base">{title}</span><span className="hidden text-xs text-slate sm:block">{text}</span></span>
                 </button>
               ))}
           </div>
