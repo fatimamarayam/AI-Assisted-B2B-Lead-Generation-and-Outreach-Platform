@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import ImportWizard from '../components/ImportWizard'
 import { useAutoRefresh, useLive } from '../components/live'
@@ -10,6 +11,39 @@ const FIELDS = [
   ['industry', 'Industry', 'e.g. Hospital'], ['country', 'Country', 'e.g. United Arab Emirates'],
   ['city', 'City', 'e.g. Ras Al Khaimah'], ['employees', 'Employees', 'e.g. 500'], ['ownership', 'Ownership', 'e.g. Private'],
 ]
+
+// Fact sources: show the exact page (domain + path) and link with a text fragment so the browser
+// scrolls to and highlights the quoted sentence (supervisor feedback, 18 Dec).
+function pageLabel(url) {
+  try {
+    const u = new URL(url)
+    const path = decodeURIComponent(u.pathname).replace(/\/$/, '')
+    return u.hostname.replace(/^www\./, '') + (path || '/') + (u.search ? u.search.slice(0, 30) : '')
+  } catch { return url }
+}
+function sourceLink(url, quote) {
+  if (!quote) return url
+  const words = quote.replace(/[“”"…]/g, ' ').replace(/\s+/g, ' ').trim().split(' ')
+  if (words.length < 3) return url
+  const enc = (t) => encodeURIComponent(t).replace(/-/g, '%2D')
+  const start = words.slice(0, 6).join(' ')
+  const frag = words.length > 12 ? `${enc(start)},${enc(words.slice(-4).join(' '))}` : enc(words.join(' '))
+  return `${url.split('#')[0]}#:~:text=${frag}`
+}
+
+const TIER_STROKE = { Hot: '#84cc16', Warm: '#f59e0b', Cold: '#94a3b8', Disqualified: '#f87171' }
+function ScoreGauge({ score, tier }) {
+  const v = Math.max(0, Math.min(100, score))
+  const r = 52, c = Math.PI * r
+  return (
+    <svg viewBox="0 0 120 70" className="h-24 w-40 shrink-0" role="img" aria-label={`Fit score ${v.toFixed(0)} out of 100, ${tier}`}>
+      <path d="M8 62 A52 52 0 0 1 112 62" fill="none" stroke="#E8F3F1" strokeWidth="12" strokeLinecap="round" />
+      <path d="M8 62 A52 52 0 0 1 112 62" fill="none" stroke={TIER_STROKE[tier] || '#94a3b8'} strokeWidth="12" strokeLinecap="round"
+        strokeDasharray={`${(v / 100) * c} ${c}`} />
+      <text x="60" y="56" textAnchor="middle" className="fill-teal" style={{ fontSize: 26, fontWeight: 700 }}>{v.toFixed(0)}</text>
+    </svg>
+  )
+}
 
 const FACT_FIELDS = [['employees', 'Employees'], ['city', 'City'], ['country', 'Country'], ['industry', 'Industry'],
   ['sub_industry', 'Sub-industry'], ['ownership', 'Ownership'], ['founded_year', 'Founded year'], ['tech_signal', 'Technology signal'],
@@ -62,7 +96,9 @@ export default function Leads() {
   const [icpId, setIcpId] = useState('')
   const [scores, setScores] = useState({})
   const [form, setForm] = useState(EMPTY)
-  const [showAdd, setShowAdd] = useState(false)
+  // supervisor feedback: choose how to add leads first (manual, file, or the AI agent)
+  const [mode, setMode] = useState('')
+  const [params, setParams] = useSearchParams()
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [detail, setDetail] = useState(null)
@@ -74,7 +110,6 @@ export default function Leads() {
   const [flt, setFlt] = useState({ country: '', city: '', industry: '', status: '', minComplete: '' })
   const [history, setHistory] = useState(null)
   // FR-M04-05: find new companies that match the ICP
-  const [showFind, setShowFind] = useState(false)
   const [findLimit, setFindLimit] = useState(10)
 
   const load = useCallback(() => api('/leads').then((l) => { setLeads(l); setLoaded(true) })
@@ -103,7 +138,7 @@ export default function Leads() {
       const j = await api('/discover', { method: 'POST', body: { limit: Number(findLimit) } })
       startJob(j, 'Discovering')
       toast('Searching the web for companies that match your ICP. It runs in the background.')
-      setShowFind(false)
+      setMode('')
     } catch (err) { toast(err.message, 'error') }
   }
 
@@ -112,6 +147,15 @@ export default function Leads() {
     api(`/leads/${l.id}/messages`).then(setHistory).catch(() => setHistory([]))  // FR-M08-04
     setFacts(await api(`/leads/${l.id}/facts`).catch(() => []))
   }
+  // open a lead from a link, e.g. the dashboard chart: /leads?lead=<id>
+  const wanted = params.get('lead')
+  useEffect(() => {
+    if (!wanted || !leads.length) return
+    const l = leads.find((x) => x.id === wanted)
+    if (l) openDetail(l)
+    setParams({}, { replace: true })
+  }, [wanted, leads]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const toggle = (id) => setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
 
   async function add(e) {
@@ -121,7 +165,7 @@ export default function Leads() {
     try {
       await api('/leads', { method: 'POST', body })
       toast(`${body.name} added. Select it and click Research to find facts.`)
-      setForm(EMPTY); setShowAdd(false); load()
+      setForm(EMPTY); setMode(''); load()
     } catch (err) { setFormError(err.message) } finally { setSaving(false) }
   }
 
@@ -175,13 +219,27 @@ export default function Leads() {
               {icps.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
             </select>
           </label>
-          <button className="btn-ghost" onClick={() => setShowFind(!showFind)} aria-expanded={showFind} disabled={busy || !icps.length}
-            title={icps.length ? 'Search the web for new companies that match your ICP' : 'Create an ICP first'}>Find new leads</button>
-          <button className="btn" onClick={() => setShowAdd(!showAdd)} aria-expanded={showAdd}>{showAdd ? 'Close form' : '+ Add lead'}</button>
         </>} />
 
       <div className="space-y-6">
-        {showFind && (
+        <section aria-label="Add leads">
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate">Add leads</h2>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[['manual', '✎', 'Add manually', 'Type one company. Only the name is needed.'],
+              ['import', '⇪', 'Upload CSV / Excel', 'Import up to 1,000 companies from a file.'],
+              ['agent', '✦', 'Let the AI agent find leads', icps.length ? 'Leadora searches the web for companies that match your ICP.' : 'Create an ICP first, then the agent can search for you.']]
+              .map(([k, icon, title, text]) => (
+                <button key={k} type="button" onClick={() => setMode(mode === k ? '' : k)} aria-pressed={mode === k}
+                  disabled={k === 'agent' && (!icps.length || busy)}
+                  className={`card flex items-start gap-3 p-4 text-left transition hover:border-teal/40 disabled:cursor-not-allowed disabled:opacity-60 ${mode === k ? 'border-teal ring-2 ring-teal/20' : ''}`}>
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg ${mode === k ? 'bg-lime' : 'bg-mist'}`} aria-hidden="true">{icon}</span>
+                  <span><span className="block font-semibold">{title}</span><span className="block text-xs text-slate">{text}</span></span>
+                </button>
+              ))}
+          </div>
+        </section>
+
+        {mode === 'agent' && (
           <form onSubmit={discover} className="card flex flex-wrap items-end gap-3" aria-label="Find new leads">
             <div className="min-w-60 flex-1">
               <h2 className="font-semibold">Find new leads</h2>
@@ -191,11 +249,11 @@ export default function Leads() {
               <input className="input mt-1 w-28" type="number" min="1" max="50" required value={findLimit}
                 onChange={(e) => setFindLimit(e.target.value)} autoFocus /></label>
             <button className="btn" disabled={busy}>Start search</button>
-            <button type="button" className="btn-ghost" onClick={() => setShowFind(false)}>Cancel</button>
+            <button type="button" className="btn-ghost" onClick={() => setMode('')}>Cancel</button>
           </form>
         )}
 
-        {showAdd && (
+        {mode === 'manual' && (
           <form onSubmit={add} className="card space-y-4" aria-label="Add a lead">
             <h2 className="font-semibold">Add a lead</h2>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -210,16 +268,16 @@ export default function Leads() {
             {formError && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700">{formError}</p>}
             <div className="flex gap-2">
               <button className="btn" disabled={saving}>{saving && <Spinner />}Add lead</button>
-              <button type="button" className="btn-ghost" onClick={() => { setShowAdd(false); setForm(EMPTY) }}>Cancel</button>
+              <button type="button" className="btn-ghost" onClick={() => { setMode(''); setForm(EMPTY) }}>Cancel</button>
             </div>
           </form>
         )}
 
-        <ImportWizard onDone={load} />
+        {mode === 'import' && <ImportWizard onDone={load} />}
 
         <div className="card p-0">
           <div className="flex flex-wrap items-center gap-2 border-b border-slate/10 p-3">
-            <input className="input w-64" type="search" placeholder="Search name, city, industry…" value={query}
+            <input className="input w-full sm:w-64" type="search" placeholder="Search name, city, industry…" value={query}
               onChange={(e) => setQuery(e.target.value)} aria-label="Search leads" />
             <select className="input w-auto" value={tier} onChange={(e) => setTier(e.target.value)} aria-label="Filter by tier">
               <option value="">All tiers</option>{['Hot', 'Warm', 'Cold', 'Disqualified'].map((t) => <option key={t}>{t}</option>)}
@@ -249,8 +307,8 @@ export default function Leads() {
           {!loaded ? <div className="p-6 text-sm text-slate"><Spinner /> Loading leads…</div>
             : leads.length === 0 ? (
               <div className="p-6"><EmptyState title="No leads yet"
-                text="Add one company with + Add lead, or import a CSV / Excel file with many companies."
-                action={<button className="btn" onClick={() => setShowAdd(true)}>+ Add lead</button>} /></div>
+                text="Choose one of the three ways above: add one company, upload a file, or let the AI agent find companies for you."
+                action={<button className="btn" onClick={() => setMode('manual')}>+ Add a lead</button>} /></div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -267,10 +325,10 @@ export default function Leads() {
                     {visible.map((l) => {
                       const s = scores[l.id]
                       return (
-                        <tr key={l.id} className={`border-t border-slate/10 hover:bg-mist/40 ${selected.includes(l.id) ? 'bg-lime/10' : ''}`}>
-                          <td className="td"><input type="checkbox" className="h-4 w-4 accent-teal" aria-label={`Select ${l.name}`} checked={selected.includes(l.id)} onChange={() => toggle(l.id)} /></td>
+                        <tr key={l.id} onClick={() => openDetail(l)} className={`cursor-pointer border-t border-slate/10 hover:bg-mist/40 ${selected.includes(l.id) ? 'bg-lime/10' : ''}`}>
+                          <td className="td" onClick={(e) => e.stopPropagation()}><input type="checkbox" className="h-4 w-4 accent-teal" aria-label={`Select ${l.name}`} checked={selected.includes(l.id)} onChange={() => toggle(l.id)} /></td>
                           <td className="td">
-                            <button className="text-left font-semibold hover:underline" onClick={() => openDetail(l)}>{l.name}</button>
+                            <button className="text-left font-semibold hover:underline" onClick={(e) => { e.stopPropagation(); openDetail(l) }}>{l.name}</button>
                             <div className="text-xs text-slate">{l.origin === 'Discovered' && <Badge value="Discovered" className="mr-1" />}{l.domain || 'no website'}{l.industry ? ` · ${l.industry}` : ''}</div>
                           </td>
                           <td className="td">{[l.city, l.country].filter(Boolean).join(', ') || <span className="text-slate">unknown</span>}</td>
@@ -296,8 +354,16 @@ export default function Leads() {
               {detail.domain && <a className="text-xs underline" href={`https://${detail.domain}`} target="_blank" rel="noreferrer">{detail.domain} ↗</a>}</div>
             {score && (
               <section>
-                <h3 className="mb-2 font-semibold">Fit score {score.fit_score.toFixed(0)} / 100</h3>
-                <Bar value={score.fit_score} />
+                <div className="flex flex-wrap items-center gap-4 rounded-lg bg-mist/60 p-3">
+                  <ScoreGauge score={score.fit_score} tier={score.tier} />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h3 className="font-semibold">Fit score {score.fit_score.toFixed(0)} / 100 <Badge value={score.tier} className="ml-1" /></h3>
+                    <div className="text-xs text-slate">Rule match <b className="text-teal">{score.rule_score.toFixed(0)}</b>
+                      {score.semantic_score != null && <> · Meaning match <b className="text-teal">{score.semantic_score.toFixed(0)}</b></>}
+                      {' '}· Data <b className="text-teal">{Math.round(score.completeness * 100)}%</b></div>
+                    {score.needs_research && <div className="text-xs text-amber-700">Needs research: some values are unknown.</div>}
+                  </div>
+                </div>
                 <p className="hint">{score.semantic_score != null
                   ? `Rule match ${score.rule_score.toFixed(0)} × 60% + meaning match ${score.semantic_score.toFixed(0)} × 40% (how close the lead's description is to your services and ICP needs).`
                   : `Rule match ${score.rule_score.toFixed(0)}. The meaning match is added once the lead has a description or research facts.`}</p>
@@ -320,7 +386,9 @@ export default function Leads() {
                       <li key={f.id} className="rounded-md border border-slate/10 p-3">
                         <div className="flex justify-between gap-2">
                           <span className="text-xs uppercase tracking-wide text-slate">{f.field.replaceAll('_', ' ')}</span>
-                          {f.source_url?.startsWith('http') && <a className="text-xs underline" href={f.source_url} target="_blank" rel="noreferrer">source ↗</a>}
+                          {f.source_url?.startsWith('http') ? <a className="max-w-[60%] truncate text-xs underline" href={sourceLink(f.source_url, f.quote)} target="_blank" rel="noreferrer"
+                            title={`Open ${f.source_url} at the quoted sentence`}>{pageLabel(f.source_url)} ↗</a>
+                            : f.source_url && <span className="max-w-[60%] truncate text-xs text-slate">{f.source_url}</span>}
                         </div>
                         <div className="flex items-start justify-between gap-2">
                           <div className="font-medium">{f.value}{f.origin === 'user' && <span className="ml-1 text-xs text-amber-700">(entered by you)</span>}
