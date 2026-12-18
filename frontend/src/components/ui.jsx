@@ -122,7 +122,7 @@ export function DialogProvider({ children }) {
               </label>
             )}
             <div className="flex justify-end gap-2">
-              <button type="button" className="btn-ghost" onClick={() => close(d.kind === 'prompt' ? null : false)}>Cancel</button>
+              <button type="button" className="btn-ghost" onClick={() => close(d.kind === 'prompt' ? null : false)}>{d.cancelText || 'Cancel'}</button>
               <button ref={okRef} className={d.danger ? 'btn-danger' : 'btn'}>{d.okText || 'OK'}</button>
             </div>
           </form>

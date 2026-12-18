@@ -57,7 +57,7 @@ export default function Review() {
   }
 
   async function send() {
-    const ok = await dialog.confirm({ title: 'Send this email?', message: `It goes to ${to} from your SMTP account. Sent emails cannot be called back.`, okText: 'Send' })
+    const ok = await dialog.confirm({ title: 'Send this email now?', message: `It goes to ${to} from your email settings. Sent emails cannot be called back. Click "Keep as draft" to send it later.`, okText: 'Send now', cancelText: 'Keep as draft' })
     if (!ok) return
     setBusy('send')
     try {
@@ -131,7 +131,8 @@ export default function Review() {
             )}
             {current.status === 'Approved' && (
               <form className="flex flex-wrap items-end gap-2 rounded-md bg-mist p-3" onSubmit={(e) => { e.preventDefault(); send() }}>
-                <label className="label flex-1">Send to
+                <p className="w-full text-sm"><b>✓ Approved.</b> Nothing has been sent yet. Type the address and click Send now, or send it later from Campaigns together with other leads.</p>
+                <label className="label min-w-0 flex-1 basis-56">Send to
                   <input className="input mt-1" type="email" required placeholder="generic company address, e.g. info@company.com" value={to} onChange={(e) => setTo(e.target.value)} />
                 </label>
                 <button className="btn" disabled={!!busy || !to}>{busy === 'send' && <Spinner />}Send</button>
