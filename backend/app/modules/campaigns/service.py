@@ -16,7 +16,7 @@ from app.core.crypto import decrypt
 from app.core.db import utcnow
 from app.core.errors import AppError
 from app.gateway.mail import send_smtp
-from app.modules.campaigns.models import FollowUp, MailSettings, Message, OptOut
+from app.modules.campaigns.models import Campaign, FollowUp, MailSettings, Message, OptOut
 from app.modules.leads.models import Company
 from app.modules.outreach.models import EmailDraft
 
@@ -97,6 +97,8 @@ def process_queue(db, workspace_id: str, sender: Sender | None = None, sleep=Non
         Message.workspace_id == workspace_id, Message.status == "Sent", Message.sent_at >= day_start)) or 0
     queued = list(db.scalars(select(Message).where(Message.workspace_id == workspace_id, Message.status == "Queued",
                                                    Message.direction == "out").order_by(Message.created_at)))
+    paused = set(db.scalars(select(Campaign.id).where(Campaign.workspace_id == workspace_id, Campaign.status != "Active")))
+    queued = [m for m in queued if m.campaign_id not in paused]  # a paused campaign's emails wait in the queue
     result = {"sent": 0, "failed": 0, "blocked": 0}
     for i, m in enumerate(queued):
         if sent_today >= ms.daily_limit:
