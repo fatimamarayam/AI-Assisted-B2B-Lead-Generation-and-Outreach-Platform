@@ -1,6 +1,6 @@
 """Company Research agent (M05, SDD 3.2).
 
-A LangGraph workflow: plan -> find_website -> read_website -> search_web -> extract -> verify.
+A LangGraph workflow: plan -> find_website -> gather (read_website + search_web in parallel) -> extract -> verify.
 Each step is small so it works with a local 3B-7B model. The `verify` step drops any fact whose
 quote is not found in the fetched text, so the agent cannot invent facts (FR-M05-04).
 
@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from dataclasses import dataclass
 from typing import Callable, TypedDict
@@ -467,14 +468,30 @@ def build_graph(tools: ResearchTools):
         first = f"{s['company']} {country}" if country and not s.get("domain") else s["company"]
         queries = [first] + s["queries"]
         other = 0  # the plain name first: usually the best results
-        for q in queries:
-            if searches >= MAX_SEARCHES or _over_budget(s):
-                break
-            searches += 1
+        room = max(0, MAX_SEARCHES - searches)
+        queries = queries[:room] if not _over_budget(s) else []
+
+        def run_search(q):
             try:
-                hits = tools.search(q)
+                return q, tools.search(q), None
             except Exception as e:
-                log.append(f"search '{q}': {e}")
+                return q, [], e
+
+        def run_news():
+            try:
+                return tools.news(s["company"]), None
+            except Exception as e:
+                return [], e
+
+        # 2 workers (speed, supervisor feedback 18 Dec); the gateway still keeps 1 request/s per domain
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            news_future = pool.submit(run_news) if not _over_budget(s) else None
+            results = list(pool.map(run_search, queries))
+            news_result = news_future.result() if news_future else None
+        for q, hits, err in results:
+            searches += 1
+            if err is not None:
+                log.append(f"search '{q}': {err}")
                 continue
             kept = 0
             for h in hits[:6]:
@@ -486,10 +503,12 @@ def build_graph(tools: ResearchTools):
                     docs.append({"url": h["url"], "text": text})
                     kept += 1
             log.append(f"search '{q}': {len(hits)} results, {kept} about this company")
-        if searches < MAX_SEARCHES + 1 and not _over_budget(s):
+        if news_result is not None:
             searches += 1
-            try:
-                news = tools.news(s["company"])
+            news, err = news_result
+            if err is not None:
+                log.append(f"news: {err}")
+            else:
                 kept = 0
                 for h in news[:5]:
                     text = html.unescape(f"{h.get('date', '')} {h['title']}. {h.get('snippet', '')}")
@@ -497,8 +516,6 @@ def build_graph(tools: ResearchTools):
                         docs.append({"url": h["url"], "text": text})
                         kept += 1
                 log.append(f"news: {len(news)} results, {kept} about this company")
-            except Exception as e:
-                log.append(f"news: {e}")
         seen, unique = set(), []
         for d in docs:
             if d["url"] not in seen:
@@ -507,6 +524,22 @@ def build_graph(tools: ResearchTools):
         if other:
             log.append(f"{other} results dropped: same name but another country")
         return {"docs": unique, "searches": searches, "log": log + [f"{len(unique)} relevant sources collected"]}
+
+    def gather(s: ResearchState) -> ResearchState:
+        """Read the website and search the web at the same time (they do not depend on each other)."""
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            site_f = pool.submit(read_website, s)
+            web_f = pool.submit(search_web, s)
+            site, web = site_f.result(), web_f.result()
+        docs, seen = [], set()
+        for d in site.get("docs", []) + web.get("docs", []):  # site pages first
+            if d["url"] not in seen:
+                seen.add(d["url"])
+                docs.append(d)
+        site_log = site.get("log", s["log"])[len(s["log"]):]
+        web_log = web.get("log", s["log"])[len(s["log"]):]
+        return {"docs": docs, "fetches": site.get("fetches", s["fetches"]), "searches": web.get("searches", s["searches"]),
+                "log": s["log"] + site_log + web_log}
 
     def extract(s: ResearchState) -> ResearchState:
         if not s["docs"]:
@@ -626,14 +659,13 @@ def build_graph(tools: ResearchTools):
         return out
 
     g = StateGraph(ResearchState)
-    for name, fn in [("plan", plan), ("find_website", find_website), ("read_website", read_website),
-                     ("search_web", search_web), ("extract", extract), ("verify", verify)]:
+    for name, fn in [("plan", plan), ("find_website", find_website), ("gather", gather),
+                     ("extract", extract), ("verify", verify)]:
         g.add_node(name, fn)
     g.add_edge(START, "plan")
     g.add_edge("plan", "find_website")
-    g.add_edge("find_website", "read_website")
-    g.add_edge("read_website", "search_web")
-    g.add_edge("search_web", "extract")
+    g.add_edge("find_website", "gather")
+    g.add_edge("gather", "extract")
     g.add_edge("extract", "verify")
     g.add_edge("verify", END)
     return g.compile()

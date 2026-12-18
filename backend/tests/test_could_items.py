@@ -44,7 +44,7 @@ def test_own_llm_key_is_encrypted_masked_and_used(client):
     assert "gsk_test" not in (ws.llm_api_key_enc or "")  # stored encrypted
     db.close()
     with gw.use_workspace_llm(ws_id) as cfg:
-        assert cfg["model"] == "llama-3.3-70b-versatile" and cfg["api_key"] == "gsk_test_1234567890abcd"
+        assert cfg["model"] == "openai/gpt-oss-20b" and cfg["api_key"] == "gsk_test_1234567890abcd"
         m = gw.chat_model("write")
         assert type(m).__name__ == "ChatOpenAI" and "groq" in str(m.openai_api_base)
     assert type(gw.chat_model("write")).__name__ == "ChatOllama"  # outside the block: local model
