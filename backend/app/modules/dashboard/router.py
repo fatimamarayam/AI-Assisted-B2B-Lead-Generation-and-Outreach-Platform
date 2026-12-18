@@ -64,11 +64,13 @@ def stats(icp_id: str | None = None, db: Session = Depends(get_db), user: Curren
     icp = default_icp(db, ws, icp_id)
     tiers: Counter = Counter()
     buckets = [0] * 10  # 0-9, 10-19, ... 90-100
+    leads = []  # per-lead fit scores for the dashboard chart (supervisor feedback, 18 Dec)
     for c in _companies(db, ws, None):
         if not icp:
             break
         r = score_company(c, icp)
         tiers[r.tier] += 1
+        leads.append({"id": c.id, "name": c.name, "fit_score": r.fit_score, "tier": r.tier, "status": c.status})
         if r.tier != "Disqualified":
             buckets[min(int(r.fit_score // 10), 9)] += 1
     triggers = Counter(f.event_type or "other" for f in db.scalars(
@@ -90,7 +92,8 @@ def stats(icp_id: str | None = None, db: Session = Depends(get_db), user: Curren
     return {"icp_id": icp.id if icp else None, "campaigns": per_campaign,
             "tiers": {t: tiers.get(t, 0) for t in ("Hot", "Warm", "Cold", "Disqualified")},
             "score_histogram": [{"range": f"{i * 10}-{i * 10 + 9 if i < 9 else 100}", "count": n} for i, n in enumerate(buckets)],
-            "top_triggers": [{"type": t, "count": n} for t, n in triggers.most_common(5)]}
+            "top_triggers": [{"type": t, "count": n} for t, n in triggers.most_common(5)],
+            "leads": sorted(leads, key=lambda x: -x["fit_score"])}
 
 
 def _safe(v):
