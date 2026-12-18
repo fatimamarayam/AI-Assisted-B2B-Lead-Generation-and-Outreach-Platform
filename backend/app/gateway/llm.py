@@ -8,9 +8,9 @@ from app.core.config import get_settings
 
 PROVIDERS = {  # OpenAI-compatible endpoints; the user may type any model name the provider offers
     "openai": ("https://api.openai.com/v1", "gpt-4o-mini"),
-    "groq": ("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+    "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),  # fast (~1000 tok/s); llama-3.3-70b needs a paid plan now
     "openrouter": ("https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free"),
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-2.0-flash"),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-2.5-flash"),
 }
 _workspace_llm: ContextVar[dict | None] = ContextVar("workspace_llm", default=None)
 
