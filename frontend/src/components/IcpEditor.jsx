@@ -8,10 +8,14 @@ const SUGGEST = {
   ownership: ['Private', 'Public', 'Government', 'Family-owned', 'Private equity backed', 'Non-profit'],
   tech_signals: ['Cloud migration', 'ERP', 'EHR / EMR', 'CRM', 'Salesforce', 'SAP', 'Hiring developers', 'Digital transformation', 'AI adoption'],
   cities: ['Dubai', 'Abu Dhabi', 'Sharjah', 'Ras Al Khaimah', 'Riyadh', 'Jeddah', 'Doha', 'Karachi', 'Lahore', 'Islamabad', 'London', 'New York'],
+  region: ['Dubai', 'Abu Dhabi', 'Sharjah', 'Ajman', 'Umm Al Quwain', 'Ras Al Khaimah', 'Fujairah'],
   countries: ['United Arab Emirates', 'UAE', 'Saudi Arabia', 'Qatar', 'Pakistan', 'United Kingdom', 'United States'],
 }
 const SIZE_PRESETS = [['Small (10 to 50)', 10, 50], ['Medium (50 to 500)', 50, 500], ['Large (500 to 5,000)', 500, 5000], ['Enterprise (5,000+)', 5000, null]]
 const REVENUE_PRESETS = [['Under $1M', null, 1000000], ['$1M to $10M', 1000000, 10000000], ['$10M to $100M', 10000000, 100000000], ['$100M+', 100000000, null]]
+const BEDS_PRESETS = [['Small (under 100 beds)', null, 100], ['Medium (100 to 300)', 100, 300], ['Large (300 to 800)', 300, 800], ['Very large (800+)', 800, null]]
+const BUDGET_PRESETS = [['Under $250k/yr', null, 250000], ['$250k to $1M', 250000, 1000000], ['$1M to $5M', 1000000, 5000000], ['$5M+', 5000000, null]]
+const PRESETS = { revenue_usd: REVENUE_PRESETS, beds: BEDS_PRESETS, budget_usd: BUDGET_PRESETS }
 const weightLabel = (w) => (w === 0 ? 'Ignore' : w <= 3 ? 'Nice to have' : w <= 6 ? 'Important' : w <= 9 ? 'Very important' : 'Must have')
 
 // Lead fields an ICP can score, with the matching kind (FR-M03-01..03).
@@ -20,6 +24,9 @@ export const FIELDS = {
   location: { label: 'Location (cities + countries)', kind: 'location' },
   employees: { label: 'Company size (employees)', kind: 'range' },
   revenue_usd: { label: 'Revenue (USD)', kind: 'range' },
+  region: { label: 'Region (e.g. emirate)', kind: 'categorical' },
+  beds: { label: 'Hospital size (beds)', kind: 'range' },
+  budget_usd: { label: 'Estimated IT budget (USD/yr)', kind: 'range' },
   ownership: { label: 'Ownership type', kind: 'categorical' },
   tech_signals: { label: 'Technology signals', kind: 'set' },
 }
@@ -78,7 +85,7 @@ export default function IcpEditor({ initial, onSave, onCancel }) {
               <div className="mt-2 grid gap-2 sm:grid-cols-3">
                 {a.kind === 'range' && (
                   <div className="flex flex-wrap gap-1 sm:col-span-3">
-                    {(a.field === 'revenue_usd' ? REVENUE_PRESETS : SIZE_PRESETS).map(([l, min, max]) => (
+                    {(PRESETS[a.field] || SIZE_PRESETS).map(([l, min, max]) => (
                       <button key={l} type="button" onClick={() => setAttr(i, { min, max })}
                         className={`rounded-full border px-2.5 py-0.5 text-xs ${a.min === min && a.max === max ? 'border-teal bg-teal text-white' : 'border-slate/30 hover:border-teal'}`}>{l}</button>
                     ))}
@@ -122,7 +129,7 @@ export default function IcpEditor({ initial, onSave, onCancel }) {
         {icp.exclusions.map((x, i) => (
           <div key={i} className="mt-2 flex flex-wrap items-center gap-2 text-sm">
             <select className="input w-40" value={x.field} onChange={(e) => setEx(i, { field: e.target.value })}>
-              {['industry', 'country', 'city', 'ownership', 'employees', 'revenue_usd'].map((f) => <option key={f}>{f}</option>)}
+              {['industry', 'country', 'city', 'region', 'ownership', 'employees', 'revenue_usd', 'beds', 'budget_usd'].map((f) => <option key={f}>{f}</option>)}
             </select>
             <select className="input w-32" value={x.op} onChange={(e) => setEx(i, { op: e.target.value })}>
               <option value="eq">is</option><option value="in">is one of</option><option value="lt">less than</option><option value="gt">more than</option>

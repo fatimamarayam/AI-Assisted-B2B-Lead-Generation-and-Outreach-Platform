@@ -4,7 +4,8 @@ import { api, upload } from '../api'
 const FIELDS = [
   ['', '(ignore)'], ['name', 'Company name *'], ['website', 'Website'], ['industry', 'Industry'],
   ['country', 'Country'], ['city', 'City'], ['employees', 'Employees'], ['revenue_usd', 'Revenue (USD)'],
-  ['ownership', 'Ownership'], ['description', 'Description'],
+  ['ownership', 'Ownership'], ['region', 'Region'], ['beds', 'Beds'], ['budget_usd', 'Est. IT budget (USD)'],
+  ['description', 'Description'],
 ]
 
 export default function ImportWizard({ onDone }) {
