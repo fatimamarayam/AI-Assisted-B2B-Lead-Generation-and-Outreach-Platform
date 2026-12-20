@@ -1,7 +1,7 @@
 """Contacts: Hunter-style domain search, email finder and email verifier for each lead."""
 from datetime import datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -140,7 +140,13 @@ def domain_search(lead_id: str, db: Session = Depends(get_db), user: CurrentUser
                   tools: EmailTools = Depends(get_email_tools)):
     """Domain search: email addresses published on the company's own website (home, contact and about pages)."""
     lead = _lead(db, user, lead_id)
+    search_site(db, lead, tools)
+    return list_contacts(lead_id, db, user)
+
+
+def search_site(db, lead: Company, tools) -> int:
     domain = _domain(lead)
+    lead_id, added = lead.id, 0
     have = {c.email for c in db.scalars(select(Contact).where(Contact.company_id == lead_id))}
     for path in SEARCH_PATHS:
         url = f"https://{lead.domain}{path}"
@@ -151,12 +157,56 @@ def domain_search(lead_id: str, db: Session = Depends(get_db), user: CurrentUser
             if email in have:
                 continue
             have.add(email)
-            c = Contact(workspace_id=user.workspace_id, company_id=lead_id, origin="website", email=email,
+            c = Contact(workspace_id=lead.workspace_id, company_id=lead_id, origin="website", email=email,
                         email_type="generic" if et.is_generic(email) else "personal", source_url=url, confidence=80)
             _apply(c, et.verify_email(email, tools.mx, tools.probe))
             db.add(c)
+            added += 1
     db.commit()
-    return list_contacts(lead_id, db, user)
+    return added
+
+
+class BulkIn(BaseModel):
+    lead_ids: list[str] = Field(min_length=1, max_length=200)
+
+
+def _bulk_job(job_id: str, lead_ids: list[str], tools) -> None:
+    from app.core.db import SessionLocal
+    from app.modules.research.models import Job
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        job.status = "Running"
+        db.commit()
+        for lid in lead_ids:
+            lead = db.get(Company, lid)
+            items = dict(job.items)
+            try:
+                if not lead or lead.workspace_id != job.workspace_id:
+                    raise AppError(404, "LEAD_NOT_FOUND", "Lead not found.")
+                n = search_site(db, lead, tools)
+                items[lid] = f"Done: {n} emails"
+                job.done += 1
+            except Exception as e:
+                items[lid] = f"Failed: {getattr(e, 'message', str(e))[:120]}"
+                job.failed += 1
+            job.items = items
+            db.commit()
+        job.status = "Done"
+        db.commit()
+
+
+@router.post("/contacts/bulk-domain-search", status_code=202)
+def bulk_domain_search(data: BulkIn, background: BackgroundTasks, db: Session = Depends(get_db),
+                       user: CurrentUser = Depends(current_user), tools: EmailTools = Depends(get_email_tools)):
+    """Bulk task: find published emails for many leads at once; progress via GET /jobs/{id}."""
+    from app.modules.research.models import Job
+    job = Job(workspace_id=user.workspace_id, type="contacts", total=len(data.lead_ids),
+              items={i: "Queued" for i in data.lead_ids})
+    db.add(job)
+    db.commit()
+    background.add_task(_bulk_job, job.id, data.lead_ids, tools)
+    return {"id": job.id, "type": "contacts", "status": job.status, "total": job.total, "done": 0, "failed": 0,
+            "items": job.items}
 
 
 @router.post("/contacts/{contact_id}/verify", response_model=ContactOut)

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -85,3 +86,23 @@ def from_template(key: str, db: Session = Depends(get_db), user: CurrentUser = D
         raise AppError(404, "TEMPLATE_NOT_FOUND", "No ICP template with this key.")
     data = IcpIn(**{k: v for k, v in t.items()})
     return _repo(db, user).add(Icp(**data.model_dump()))
+
+
+class IcpText(BaseModel):
+    text: str = Field(min_length=5, max_length=1000)
+
+
+@router.post("/icps/from-text")
+def icp_from_text_route(data: IcpText, _: CurrentUser = Depends(current_user)):
+    """Plain-English description -> ICP draft for the editor (not saved)."""
+    from app.modules.icp.from_text import icp_from_text
+
+    def llm(prompt: str) -> str:
+        from app.gateway.llm import chat_model
+        return chat_model("classify").invoke(prompt).content
+
+    draft = icp_from_text(data.text, llm)
+    if not draft["attributes"]:
+        raise AppError(422, "ICP_NOT_UNDERSTOOD", "Could not find any customer attributes in that description.",
+                       "Mention an industry, a place or a size, e.g. 'private hospitals in Dubai with 100+ beds'.")
+    return draft

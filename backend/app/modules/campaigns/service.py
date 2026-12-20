@@ -55,6 +55,18 @@ def footer(ms: MailSettings, workspace_id: str, to_email: str) -> str:
     return "\n".join(lines)
 
 
+def in_send_window(c: Campaign, now=None) -> bool:
+    """Business hours in the prospect's time zone (e.g. UAE: Monday to Friday, 9 to 17, Asia/Dubai)."""
+    if not c.send_days and c.send_start_hour is None and c.send_end_hour is None:
+        return True
+    from zoneinfo import ZoneInfo
+    local = (now or utcnow()).astimezone(ZoneInfo(c.timezone or "UTC"))
+    if c.send_days and local.weekday() not in c.send_days:
+        return False
+    start, end = c.send_start_hour or 0, c.send_end_hour or 24
+    return start <= local.hour < end
+
+
 def email_known_invalid(db, workspace_id: str, email: str) -> bool:
     from app.modules.contacts.models import Contact
     return db.scalar(select(Contact.id).where(Contact.workspace_id == workspace_id, Contact.email == (email or "").lower(),
@@ -105,6 +117,9 @@ def process_queue(db, workspace_id: str, sender: Sender | None = None, sleep=Non
                                                    Message.direction == "out").order_by(Message.created_at)))
     paused = set(db.scalars(select(Campaign.id).where(Campaign.workspace_id == workspace_id, Campaign.status != "Active")))
     queued = [m for m in queued if m.campaign_id not in paused]  # a paused campaign's emails wait in the queue
+    closed = {c.id for c in db.scalars(select(Campaign).where(Campaign.workspace_id == workspace_id))
+              if not in_send_window(c)}
+    queued = [m for m in queued if m.campaign_id not in closed]  # outside the campaign's sending hours: wait
     result = {"sent": 0, "failed": 0, "blocked": 0}
     for i, m in enumerate(queued):
         if sent_today >= ms.daily_limit:
@@ -147,10 +162,13 @@ def after_sent(db, m: Message, followup_days: int) -> None:
     company = db.get(Company, m.company_id)
     if company and company.status in ("New", "Researching", "Researched"):
         company.status = "Contacted"
-    open_steps = db.scalar(select(func.count(FollowUp.id)).where(FollowUp.company_id == m.company_id)) or 0
-    if open_steps < get_settings().max_followups:
-        db.add(FollowUp(workspace_id=m.workspace_id, company_id=m.company_id, message_id=m.id, step=open_steps + 1,
-                        due_at=utcnow() + timedelta(days=followup_days)))
+    steps = db.scalar(select(func.count(FollowUp.id)).where(FollowUp.company_id == m.company_id)) or 0
+    campaign = db.get(Campaign, m.campaign_id) if m.campaign_id else None
+    plan = campaign.followup_days if campaign and campaign.followup_days is not None else \
+        [followup_days] * get_settings().max_followups
+    if steps < len(plan):
+        db.add(FollowUp(workspace_id=m.workspace_id, company_id=m.company_id, message_id=m.id, step=steps + 1,
+                        due_at=utcnow() + timedelta(days=plan[steps])))
 
 
 def cancel_followups(db, company_id: str) -> None:
