@@ -35,6 +35,8 @@ class LeadOut(BaseModel):
     origin: str
     status: str
     completeness: float
+    best_email: str | None = None  # best contact for outreach (Apollo-style email column, 20 Dec)
+    best_email_status: str | None = None
 
 
 class ReasonOut(BaseModel):

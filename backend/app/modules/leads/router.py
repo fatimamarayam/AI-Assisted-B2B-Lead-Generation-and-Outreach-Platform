@@ -42,7 +42,11 @@ def list_leads(page: int = 1, size: int = 50, db: Session = Depends(get_db),
     from sqlalchemy import case
     q = (select(Company).where(Company.workspace_id == user.workspace_id)
          .order_by(case((Company.status == "Interested", 0), else_=1), Company.created_at))  # FR-M09-06: Interested on top
-    return list(db.scalars(q.offset((max(page, 1) - 1) * size).limit(size)))
+    leads = list(db.scalars(q.offset((max(page, 1) - 1) * size).limit(size)))
+    from app.modules.contacts.service import best_contacts
+    best = best_contacts(db, [c.id for c in leads])
+    return [LeadOut.model_validate(c).model_copy(update={"best_email": best[c.id].email, "best_email_status": best[c.id].email_status}
+                                                 if c.id in best else {}) for c in leads]
 
 
 @router.get("/leads/{lead_id}", response_model=LeadOut)

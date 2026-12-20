@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { api } from '../api'
+import { api, download } from '../api'
 import ImportWizard from '../components/ImportWizard'
-import { LeadContacts } from '../components/Contacts'
+import { LeadContacts, StatusBadge } from '../components/Contacts'
 import { useAutoRefresh, useLive } from '../components/live'
 import { Badge, Bar, Drawer, EmptyState, PageHeader, Spinner, useDialog, useToast } from '../components/ui'
 
@@ -155,8 +155,8 @@ export default function Leads() {
     } catch (err) { toast(err.message, 'error') }
   }
 
-  async function openDetail(l) {
-    setDetail(l); setFacts(null); setHistory(null); setDrawerTab('overview')
+  async function openDetail(l, tab = 'overview') {
+    setDetail(l); setFacts(null); setHistory(null); setDrawerTab(tab)
     api(`/leads/${l.id}/messages`).then(setHistory).catch(() => setHistory([]))  // FR-M08-04
     setFacts(await api(`/leads/${l.id}/facts`).catch(() => []))
   }
@@ -180,6 +180,23 @@ export default function Leads() {
       toast(`${body.name} added. Select it and click Research to find facts.`)
       setForm(EMPTY); setMode(''); load()
     } catch (err) { setFormError(err.message) } finally { setSaving(false) }
+  }
+
+  // Apollo-style bulk enrichment: website search + an email for every decision maker, for each selected lead
+  const [enriching, setEnriching] = useState('')
+  async function findEmails() {
+    const list = leads.filter((l) => selected.includes(l.id) && l.domain)
+    if (!list.length) return toast('The selected leads have no website. Add one first.', 'error')
+    let found = 0
+    for (const [i, l] of list.entries()) {
+      setEnriching(`${i + 1}/${list.length}`)
+      try { found += (await api(`/leads/${l.id}/domain-search`, { method: 'POST' })).length } catch { /* next lead */ }
+      const fs = await api(`/leads/${l.id}/facts`).catch(() => [])
+      for (const f of fs.filter((x) => x.field === 'decision_maker')) {
+        try { await api(`/leads/${l.id}/contacts/find`, { method: 'POST', body: { name: f.value } }); found++ } catch { /* not found */ }
+      }
+    }
+    setEnriching(''); toast(`Found ${found} email(s) for ${list.length} lead(s). See the Email column.`); load()
   }
 
   async function removeSelected() {
@@ -232,6 +249,7 @@ export default function Leads() {
               {icps.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
             </select>
           </label>
+          <button className="btn-ghost" onClick={() => download('/contacts/export.csv', 'leadora_contacts.csv').then(() => toast('Contacts exported as CSV.')).catch((e) => toast(e.message, 'error'))}>Export contacts (CSV)</button>
         </>} />
 
       <div className="space-y-6">
@@ -313,6 +331,8 @@ export default function Leads() {
                 title={busy ? 'Wait for the running job to finish' : 'Find facts with sources for the selected leads'}>Research</button>
               <button className="btn-ghost" disabled={!selected.length || busy} onClick={() => run('/drafts', 'Drafting')}
                 title="Write a personal email for each selected lead. Nothing is sent until you approve it.">Draft email</button>
+              <button className="btn-ghost" disabled={!selected.length || busy || !!enriching} onClick={findEmails}
+                title="Search each company's website and find emails for its decision makers">{enriching ? <><Spinner />Finding {enriching}</> : 'Find emails'}</button>
               <button className="btn-ghost text-red-700" disabled={!selected.length || busy} onClick={removeSelected}>Delete</button>
             </div>
           </div>
@@ -329,12 +349,12 @@ export default function Leads() {
                     <tr>
                       <th className="th w-10"><input type="checkbox" className="h-4 w-4 accent-teal" aria-label="Select all visible leads" checked={allChecked}
                         onChange={() => setSelected(allChecked ? [] : visible.map((l) => l.id))} /></th>
-                      <th className="th">Company</th><th className="th">Location</th><th className="th">Size / budget</th><th className="th">Status</th>
+                      <th className="th">Company</th><th className="th">Location</th><th className="th">Size / budget</th><th className="th">Email</th><th className="th">Status</th>
                       <th className="th w-36">Fit score</th><th className="th">Tier</th><th className="th">Data</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {visible.length === 0 && <tr><td colSpan="8" className="td text-slate">No leads match your search.</td></tr>}
+                    {visible.length === 0 && <tr><td colSpan="9" className="td text-slate">No leads match your search.</td></tr>}
                     {visible.map((l) => {
                       const s = scores[l.id]
                       return (
@@ -346,6 +366,8 @@ export default function Leads() {
                           </td>
                           <td className="td">{[l.city, l.country].filter(Boolean).join(', ') || <span className="text-slate">unknown</span>}</td>
                           <td className="td text-xs">{l.beds ? `${l.beds} beds` : l.employees ? `${l.employees} staff` : <span className="text-slate">unknown</span>}{l.budget_usd ? <div className="text-slate">IT {usd(l.budget_usd)}/yr</div> : null}</td>
+                          <td className="td text-xs">{l.best_email ? <div className="flex flex-col items-start gap-1"><span className="max-w-44 truncate" title={l.best_email}>{l.best_email}</span><StatusBadge status={l.best_email_status} /></div>
+                            : <button className="underline text-slate" onClick={(e) => { e.stopPropagation(); openDetail(l, 'contacts') }}>Find email</button>}</td>
                           <td className="td"><Badge value={l.status} /></td>
                           <td className="td">{s ? <div className="flex items-center gap-2"><b className="w-7">{s.fit_score.toFixed(0)}</b><Bar value={s.fit_score} /></div> : <Spinner className="text-slate" />}</td>
                           <td className="td"><Badge value={s?.tier} />{s?.needs_research && <div className="text-xs text-amber-700">Needs research</div>}</td>

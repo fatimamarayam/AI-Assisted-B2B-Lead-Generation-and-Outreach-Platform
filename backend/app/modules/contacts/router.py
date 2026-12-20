@@ -174,3 +174,26 @@ def verify_contact(contact_id: str, db: Session = Depends(get_db), user: Current
 def delete_contact(contact_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
     db.delete(_contact(db, user, contact_id))
     db.commit()
+
+
+@router.get("/contacts/export.csv")
+def export_contacts(db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    """All contacts of the workspace as CSV (company, name, title, email, status, confidence, source)."""
+    import csv
+    import io
+
+    from fastapi.responses import StreamingResponse
+
+    def safe(v):  # CSV injection guard, same rule as the dashboard export
+        s = "" if v is None else str(v)
+        return "'" + s if s[:1] in ("=", "+", "-", "@") else s
+
+    rows = db.execute(select(Company.name, Company.domain, Contact).join(Contact, Contact.company_id == Company.id)
+                      .where(Company.workspace_id == user.workspace_id).order_by(Company.name))
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Company", "Domain", "Name", "Title", "Email", "Type", "Status", "Confidence", "Source"])
+    for name, domain, c in rows:
+        w.writerow([safe(x) for x in (name, domain, c.name, c.title, c.email, c.email_type, c.email_status, c.confidence, c.source_url)])
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": "attachment; filename=leadora-contacts.csv"})
