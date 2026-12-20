@@ -3,7 +3,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
 from jose import JWTError, jwt
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import field_validator, BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,36 @@ router = APIRouter(tags=["M08 Campaigns and Email Delivery"])
 class CampaignIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     icp_id: str | None = None
+    followup_days: list[int] | None = Field(default=None, max_length=5)  # up to 5 follow-ups, like Hunter
+    send_days: list[int] | None = None  # 0=Mon .. 6=Sun
+    send_start_hour: int | None = Field(default=None, ge=0, le=23)
+    send_end_hour: int | None = Field(default=None, ge=1, le=24)
+    timezone: str | None = None
+
+    @field_validator("followup_days")
+    @classmethod
+    def _days(cls, v):
+        if v is not None and any(d < 1 or d > 30 for d in v):
+            raise ValueError("Each follow-up delay must be 1 to 30 days.")
+        return v
+
+    @field_validator("send_days")
+    @classmethod
+    def _weekdays(cls, v):
+        if v is not None and any(d < 0 or d > 6 for d in v):
+            raise ValueError("Days are 0 (Monday) to 6 (Sunday).")
+        return v
+
+    @field_validator("timezone")
+    @classmethod
+    def _tz(cls, v):
+        if v:
+            from zoneinfo import ZoneInfo
+            try:
+                ZoneInfo(v)
+            except Exception:
+                raise ValueError("Unknown time zone, use a name like Asia/Dubai.")
+        return v
 
 
 class CampaignOut(CampaignIn):
@@ -42,7 +72,9 @@ def _campaign(db, user, cid) -> Campaign:
 
 def _out(db, c: Campaign) -> CampaignOut:
     ids = list(db.scalars(select(CampaignLead.company_id).where(CampaignLead.campaign_id == c.id)))
-    return CampaignOut(id=c.id, name=c.name, icp_id=c.icp_id, status=c.status, lead_ids=ids)
+    return CampaignOut(id=c.id, name=c.name, icp_id=c.icp_id, status=c.status, lead_ids=ids,
+                       followup_days=c.followup_days, send_days=c.send_days, send_start_hour=c.send_start_hour,
+                       send_end_hour=c.send_end_hour, timezone=c.timezone)
 
 
 @router.get("/campaigns", response_model=list[CampaignOut])
@@ -58,8 +90,8 @@ def create_campaign(data: CampaignIn, db: Session = Depends(get_db), user: Curre
     return _out(db, c)
 
 
-class CampaignPatch(BaseModel):
-    name: str | None = None
+class CampaignPatch(CampaignIn):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
     status: str | None = Field(default=None, pattern="^(Active|Paused|Archived)$")  # Paused: queued emails wait
 
 
@@ -348,3 +380,10 @@ def unsubscribe(token: str, db: Session = Depends(get_db)):
     service.add_opt_out(db, data["ws"], data["email"], "Unsubscribe link")
     db.commit()
     return "<p>You have been unsubscribed. You will not receive further emails from this sender.</p>"
+
+
+@router.post("/follow-ups/run")
+def run_followups(db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    """Write the follow-up drafts that are due now (the scheduler also does this every 15 minutes)."""
+    from app.modules.campaigns.sequences import draft_due_followups
+    return {"drafted": draft_due_followups(db, user.workspace_id)}

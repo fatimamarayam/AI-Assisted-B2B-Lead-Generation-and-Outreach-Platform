@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, TenantMixin, new_id
@@ -11,7 +11,14 @@ class Campaign(Base, TenantMixin):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     name: Mapped[str] = mapped_column(String(200))
     icp_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    status: Mapped[str] = mapped_column(String(20), default="Active")  # Active | Archived
+    status: Mapped[str] = mapped_column(String(20), default="Active")  # Active | Paused | Archived
+    # Sequence (Hunter/Lemlist style): days after the previous email for each automatic follow-up draft
+    followup_days: Mapped[list | None] = mapped_column(JSON, nullable=True)  # e.g. [3, 7]; None = workspace default
+    # Sending window in the prospect's time zone; None = any time
+    send_days: Mapped[list | None] = mapped_column(JSON, nullable=True)  # 0=Mon .. 6=Sun
+    send_start_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    send_end_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    timezone: Mapped[str | None] = mapped_column(String(60), nullable=True)
 
 
 class CampaignLead(Base, TenantMixin):
