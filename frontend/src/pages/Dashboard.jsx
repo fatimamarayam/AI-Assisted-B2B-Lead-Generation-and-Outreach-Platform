@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, download } from '../api'
+import FitScoreChart from '../components/FitScoreChart'
 import { useAutoRefresh } from '../components/live'
 import { PageHeader, useToast } from '../components/ui'
 
@@ -70,8 +71,19 @@ export default function Dashboard() {
           </section>
         )}
 
+        <section className="card" aria-label="Fit score per lead">
+          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-semibold">Fit score per lead</h2>
+            {stats?.leads?.length > 0 && <span className="text-sm text-slate">{stats.tiers.Hot} hot · {stats.tiers.Warm} warm · {stats.leads.length} scored</span>}
+          </div>
+          <p className="hint mb-3">How well each lead matches your ICP (0 to 100). 75 and above is Hot, 50 to 74 is Warm. Click a lead to see why.</p>
+          {stats?.leads?.length ? <FitScoreChart leads={stats.leads} />
+            : stats && !stats.icp_id ? <p className="text-sm text-slate"><Link className="underline" to="/icps">Create an ICP</Link> to score your leads.</p>
+              : <p className="text-sm text-slate">No leads yet. <Link className="underline" to="/leads">Add leads</Link> to see their scores here.</p>}
+        </section>
+
         {funnel && (
-          <div className="grid gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[['Leads', funnel.stages[0]?.count ?? 0], ['Reply rate', `${Math.round(funnel.reply_rate * 100)}%`],
               ['Positive replies', `${Math.round(funnel.positive_reply_rate * 100)}%`], ['Follow-ups due today', due.length]].map(([k, v]) => (
               <div key={k} className="card"><div className="text-xs uppercase tracking-wide text-slate">{k}</div><div className="mt-1 text-2xl font-bold">{v}</div></div>
@@ -89,7 +101,7 @@ export default function Dashboard() {
           </div>
           {funnel?.stages.map((s) => (
             <div key={s.stage} className="mb-2 flex items-center gap-3 text-sm">
-              <div className="w-44 text-slate">{s.stage}</div>
+              <div className="w-28 shrink-0 text-slate sm:w-44">{s.stage}</div>
               <div className="h-6 flex-1 rounded bg-mist" role="img" aria-label={`${s.stage}: ${s.count}`}>
                 <div className="h-6 rounded bg-teal transition-all" style={{ width: `${(s.count / max) * 100}%` }} />
               </div>
@@ -98,7 +110,7 @@ export default function Dashboard() {
           ))}
         </section>
 
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2">
           <section className="card">
             <h2 className="mb-3 font-semibold">Lead tiers</h2>
             {stats && Object.entries(stats.tiers).map(([t, n]) => (
@@ -114,23 +126,6 @@ export default function Dashboard() {
             {stats?.top_triggers.length ? stats.top_triggers.map((t) => (
               <div key={t.type} className="flex justify-between text-sm"><span>{t.type.replaceAll('_', ' ')}</span><b>{t.count}</b></div>
             )) : <p className="text-sm text-slate">None yet. Research some leads to find news like expansions or new hires.</p>}
-          </section>
-          <section className="card">
-            <h2 className="mb-3 font-semibold">Fit score spread</h2>
-            {stats?.score_histogram?.some((b) => b.count) ? (() => {
-              const top = Math.max(1, ...stats.score_histogram.map((b) => b.count))
-              return (
-                <div className="flex h-32 items-end gap-1" role="img"
-                  aria-label={`Fit scores: ${stats.score_histogram.filter((b) => b.count).map((b) => `${b.range}: ${b.count}`).join(', ')}`}>
-                  {stats.score_histogram.map((b) => (
-                    <div key={b.range} className="flex flex-1 flex-col items-center justify-end" title={`${b.range}: ${b.count} lead(s)`}>
-                      <span className="text-[10px] text-slate">{b.count || ''}</span>
-                      <div className="w-full rounded-t bg-teal" style={{ height: `${(b.count / top) * 100}%`, minHeight: b.count ? 2 : 0 }} />
-                      <span className="mt-1 text-[10px] text-slate">{b.range.split('-')[0]}</span>
-                    </div>
-                  ))}
-                </div>)
-            })() : <p className="text-sm text-slate">No scored leads yet.</p>}
           </section>
         </div>
 

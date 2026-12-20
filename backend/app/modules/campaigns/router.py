@@ -60,7 +60,7 @@ def create_campaign(data: CampaignIn, db: Session = Depends(get_db), user: Curre
 
 class CampaignPatch(BaseModel):
     name: str | None = None
-    status: str | None = Field(default=None, pattern="^(Active|Archived)$")
+    status: str | None = Field(default=None, pattern="^(Active|Paused|Archived)$")  # Paused: queued emails wait
 
 
 @router.patch("/campaigns/{cid}", response_model=CampaignOut)
@@ -97,6 +97,79 @@ def remove_lead(cid: str, lead_id: str, db: Session = Depends(get_db), user: Cur
         db.delete(link)
         db.commit()
     return _out(db, c)
+
+
+# ---------- campaign progress and sending (supervisor feedback, 18 Dec) ----------
+@router.get("/campaigns/{cid}/progress")
+def campaign_progress(cid: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    """One row per lead: its latest draft, its latest email and whether it replied."""
+    from app.modules.replies.models import Reply
+    c = _campaign(db, user, cid)
+    ws = user.workspace_id
+    ids = list(db.scalars(select(CampaignLead.company_id).where(CampaignLead.campaign_id == cid)))
+    rows = []
+    for co in db.scalars(select(Company).where(Company.id.in_(ids), Company.workspace_id == ws)):
+        draft = db.scalar(select(EmailDraft).where(EmailDraft.company_id == co.id, EmailDraft.workspace_id == ws,
+                                                   EmailDraft.status != "Generating")
+                          .order_by(EmailDraft.created_at.desc()).limit(1))
+        msg = db.scalar(select(Message).where(Message.company_id == co.id, Message.workspace_id == ws,
+                                              Message.direction == "out").order_by(Message.created_at.desc()).limit(1))
+        reply = db.scalar(select(Reply).where(Reply.company_id == co.id, Reply.workspace_id == ws)
+                          .order_by(Reply.created_at.desc()).limit(1))
+        stage = ("Replied" if reply else msg.status if msg else "Approved" if draft and draft.status == "Approved"
+                 else "Draft" if draft else "No draft")
+        rows.append({"lead_id": co.id, "name": co.name, "lead_status": co.status, "stage": stage,
+                     "draft_id": draft.id if draft else None, "draft_status": draft.status if draft else None,
+                     "subject": draft.subject if draft else None,
+                     "message_id": msg.id if msg else None, "to_email": msg.to_email if msg else "",
+                     "sent_at": msg.sent_at if msg else None, "error": msg.error if msg else None,
+                     "reply_label": reply.label if reply else None})
+    counts = {k: sum(1 for r in rows if r["stage"] == k) for k in ("No draft", "Draft", "Approved", "Queued", "Sent", "Failed", "Replied")}
+    return {"campaign": _out(db, c).model_dump(), "rows": sorted(rows, key=lambda r: r["name"].lower()), "counts": counts}
+
+
+class CampaignSendIn(BaseModel):
+    recipients: dict[str, EmailStr] = Field(min_length=1, description="lead id -> address to send its approved email to")
+
+
+@router.post("/campaigns/{cid}/send")
+def campaign_send(cid: str, data: CampaignSendIn, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    """Queue the approved email of each given lead, then start sending (60 s gap and daily limit still apply)."""
+    c = _campaign(db, user, cid)
+    if c.status != "Active":
+        raise AppError(409, "CAMPAIGN_NOT_ACTIVE", f"This campaign is {c.status.lower()}.", "Resume it first.")
+    members = set(db.scalars(select(CampaignLead.company_id).where(CampaignLead.campaign_id == cid)))
+    queued, skipped = 0, []
+    for lead_id, email in data.recipients.items():
+        if lead_id not in members:
+            skipped.append({"lead_id": lead_id, "reason": "not in this campaign"})
+            continue
+        d = db.scalar(select(EmailDraft).where(EmailDraft.company_id == lead_id, EmailDraft.workspace_id == user.workspace_id,
+                                               EmailDraft.status == "Approved").order_by(EmailDraft.created_at.desc()).limit(1))
+        if not d:
+            skipped.append({"lead_id": lead_id, "reason": "no approved email"})
+            continue
+        d.campaign_id = d.campaign_id or cid
+        try:
+            service.queue_draft(db, user.workspace_id, d, email)
+            queued += 1
+        except AppError as e:
+            db.rollback()
+            skipped.append({"lead_id": lead_id, "reason": e.message})
+    return {"queued": queued, "skipped": skipped}
+
+
+@router.post("/messages/{mid}/retry", response_model=None)
+def retry_message(mid: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
+    """Put a failed email back in the queue (for example after fixing the email settings)."""
+    m = db.scalar(select(Message).where(Message.id == mid, Message.workspace_id == user.workspace_id))
+    if not m:
+        raise not_found("message")
+    if m.status != "Failed":
+        raise AppError(409, "NOT_FAILED", "Only failed emails can be retried.")
+    m.status, m.attempts, m.error = "Queued", 0, None
+    db.commit()
+    return {"ok": True}
 
 
 # ---------- SMTP settings ----------
@@ -138,6 +211,7 @@ class SmtpOut(BaseModel):
     imap_password_set: bool = False
     imap_checked_at: datetime | None = None
     imap_error: str | None = None
+    sandbox: bool = False  # True: a test server, emails never reach real inboxes
 
 
 @router.get("/settings/smtp", response_model=SmtpOut | None)
@@ -147,7 +221,8 @@ def get_smtp(db: Session = Depends(get_db), user: CurrentUser = Depends(require_
 
 
 def _smtp_out(ms: MailSettings) -> SmtpOut:
-    return SmtpOut.model_validate(ms).model_copy(update={"password_set": bool(ms.password_enc),
+    from app.gateway.mail import is_sandbox
+    return SmtpOut.model_validate(ms).model_copy(update={"password_set": bool(ms.password_enc), "sandbox": is_sandbox(ms.host),
                                                         "imap_password_set": bool(ms.imap_password_enc)})
 
 
