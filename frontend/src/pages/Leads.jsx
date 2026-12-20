@@ -5,11 +5,12 @@ import ImportWizard from '../components/ImportWizard'
 import { useAutoRefresh, useLive } from '../components/live'
 import { Badge, Bar, Drawer, EmptyState, PageHeader, Spinner, useDialog, useToast } from '../components/ui'
 
-const EMPTY = { name: '', website: '', industry: '', country: '', city: '', employees: '', ownership: '' }
+const EMPTY = { name: '', website: '', industry: '', country: '', city: '', employees: '', ownership: '', region: '', beds: '', budget_usd: '' }
 const FIELDS = [
   ['name', 'Company name', 'e.g. RAK Hospital', true], ['website', 'Website', 'e.g. rakhospital.com'],
   ['industry', 'Industry', 'e.g. Hospital'], ['country', 'Country', 'e.g. United Arab Emirates'],
   ['city', 'City', 'e.g. Ras Al Khaimah'], ['employees', 'Employees', 'e.g. 500'], ['ownership', 'Ownership', 'e.g. Private'],
+  ['region', 'Region', 'e.g. Ras Al Khaimah (emirate)'], ['beds', 'Beds (hospitals)', 'e.g. 250'], ['budget_usd', 'Est. IT budget (USD/yr)', 'e.g. 500000'],
 ]
 
 // Fact sources: show the exact page (domain + path) and link with a text fragment so the browser
@@ -31,6 +32,16 @@ function sourceLink(url, quote) {
   return `${url.split('#')[0]}#:~:text=${frag}`
 }
 
+// 20 Dec meeting: every fact shows how far to trust its source. Low = third-party (forums, Reddit, aggregators).
+const CONF_STYLE = { High: 'bg-green-100 text-green-900', Medium: 'bg-amber-100 text-amber-900', Low: 'bg-red-100 text-red-900', User: 'bg-sky-100 text-sky-900' }
+function ConfidenceBadge({ level, reason }) {
+  if (!level) return null
+  return <span className={`ml-1 rounded px-1.5 text-xs font-medium ${CONF_STYLE[level] || 'bg-mist'}`} title={reason || ''}
+    aria-label={`Source confidence ${level}${reason ? `: ${reason}` : ''}`}>{level === 'User' ? 'Entered by you' : `${level} confidence`}</span>
+}
+const NUMBER_KEYS = ['employees', 'beds', 'budget_usd']
+const usd = (n) => (n >= 1e6 ? `$${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}k` : `$${n}`)
+
 const TIER_STROKE = { Hot: '#84cc16', Warm: '#f59e0b', Cold: '#94a3b8', Disqualified: '#f87171' }
 function ScoreGauge({ score, tier }) {
   const v = Math.max(0, Math.min(100, score))
@@ -46,7 +57,7 @@ function ScoreGauge({ score, tier }) {
 }
 
 const FACT_FIELDS = [['employees', 'Employees'], ['city', 'City'], ['country', 'Country'], ['industry', 'Industry'],
-  ['sub_industry', 'Sub-industry'], ['ownership', 'Ownership'], ['founded_year', 'Founded year'], ['tech_signal', 'Technology signal'],
+  ['sub_industry', 'Sub-industry'], ['ownership', 'Ownership'], ['region', 'Region'], ['beds', 'Beds'], ['budget_usd', 'Est. IT budget (USD/yr)'], ['founded_year', 'Founded year'], ['tech_signal', 'Technology signal'],
   ['decision_maker', 'Decision maker'], ['trigger_event', 'Trigger event']]
 
 // FR-M05-07: a person can correct or add a fact; it is marked "entered by you" and wins over the agent's value.
@@ -74,7 +85,7 @@ function ManualFact({ leadId, onSaved }) {
         </select></label>
       <label className="label">Value<span className="text-red-700"> *</span>
         <input className="input mt-1" required value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })}
-          type={['employees', 'founded_year'].includes(f.field) ? 'number' : 'text'} autoFocus /></label>
+          type={['employees', 'founded_year', 'beds', 'budget_usd'].includes(f.field) ? 'number' : 'text'} autoFocus /></label>
       <label className="label">Where you found it<span className="text-red-700"> *</span>
         <input className="input mt-1" required placeholder="a link, or e.g. phone call 10 Dec" value={f.source_url} onChange={(e) => setF({ ...f, source_url: e.target.value })} /></label>
       <div className="flex gap-2">
@@ -161,7 +172,7 @@ export default function Leads() {
   async function add(e) {
     e.preventDefault(); setFormError(''); setSaving(true)
     const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ''))
-    if (body.employees) body.employees = Number(body.employees)
+    NUMBER_KEYS.forEach((k) => { if (body[k]) body[k] = Number(body[k]) })
     try {
       await api('/leads', { method: 'POST', body })
       toast(`${body.name} added. Select it and click Research to find facts.`)
@@ -260,7 +271,7 @@ export default function Leads() {
               {FIELDS.map(([k, label, ph, req]) => (
                 <label key={k} className="label">{label}{req && <span className="text-red-700"> *</span>}
                   <input className="input mt-1" placeholder={ph} value={form[k]} onChange={set(k)} required={req}
-                    type={k === 'employees' ? 'number' : 'text'} min={k === 'employees' ? 0 : undefined} autoFocus={k === 'name'} />
+                    type={NUMBER_KEYS.includes(k) ? 'number' : 'text'} min={NUMBER_KEYS.includes(k) ? 0 : undefined} autoFocus={k === 'name'} />
                 </label>
               ))}
             </div>
@@ -316,12 +327,12 @@ export default function Leads() {
                     <tr>
                       <th className="th w-10"><input type="checkbox" className="h-4 w-4 accent-teal" aria-label="Select all visible leads" checked={allChecked}
                         onChange={() => setSelected(allChecked ? [] : visible.map((l) => l.id))} /></th>
-                      <th className="th">Company</th><th className="th">Location</th><th className="th">Status</th>
+                      <th className="th">Company</th><th className="th">Location</th><th className="th">Size / budget</th><th className="th">Status</th>
                       <th className="th w-36">Fit score</th><th className="th">Tier</th><th className="th">Data</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {visible.length === 0 && <tr><td colSpan="7" className="td text-slate">No leads match your search.</td></tr>}
+                    {visible.length === 0 && <tr><td colSpan="8" className="td text-slate">No leads match your search.</td></tr>}
                     {visible.map((l) => {
                       const s = scores[l.id]
                       return (
@@ -332,6 +343,7 @@ export default function Leads() {
                             <div className="text-xs text-slate">{l.origin === 'Discovered' && <Badge value="Discovered" className="mr-1" />}{l.domain || 'no website'}{l.industry ? ` · ${l.industry}` : ''}</div>
                           </td>
                           <td className="td">{[l.city, l.country].filter(Boolean).join(', ') || <span className="text-slate">unknown</span>}</td>
+                          <td className="td text-xs">{l.beds ? `${l.beds} beds` : l.employees ? `${l.employees} staff` : <span className="text-slate">unknown</span>}{l.budget_usd ? <div className="text-slate">IT {usd(l.budget_usd)}/yr</div> : null}</td>
                           <td className="td"><Badge value={l.status} /></td>
                           <td className="td">{s ? <div className="flex items-center gap-2"><b className="w-7">{s.fit_score.toFixed(0)}</b><Bar value={s.fit_score} /></div> : <Spinner className="text-slate" />}</td>
                           <td className="td"><Badge value={s?.tier} />{s?.needs_research && <div className="text-xs text-amber-700">Needs research</div>}</td>
@@ -352,6 +364,10 @@ export default function Leads() {
             <div className="flex flex-wrap gap-2"><Badge value={detail.status} /><Badge value={score?.tier} />
               {detail.origin === 'Discovered' && <Badge value="Discovered" />}
               {detail.domain && <a className="text-xs underline" href={`https://${detail.domain}`} target="_blank" rel="noreferrer">{detail.domain} ↗</a>}</div>
+            <dl className="grid grid-cols-3 gap-2 rounded-lg border border-slate/10 p-3 text-xs">
+              {[['Region', detail.region || detail.city], ['Beds', detail.beds], ['Est. IT budget', detail.budget_usd ? `${usd(detail.budget_usd)}/yr` : null]].map(([k, v]) => (
+                <div key={k}><dt className="text-slate">{k}</dt><dd className="font-semibold">{v ?? 'unknown'}</dd></div>))}
+            </dl>
             {score && (
               <section>
                 <div className="flex flex-wrap items-center gap-4 rounded-lg bg-mist/60 p-3">
@@ -391,11 +407,12 @@ export default function Leads() {
                             : f.source_url && <span className="max-w-[60%] truncate text-xs text-slate">{f.source_url}</span>}
                         </div>
                         <div className="flex items-start justify-between gap-2">
-                          <div className="font-medium">{f.value}{f.origin === 'user' && <span className="ml-1 text-xs text-amber-700">(entered by you)</span>}
+                          <div className="font-medium">{f.value}<ConfidenceBadge level={f.confidence || (f.origin === 'user' ? 'User' : null)} reason={f.confidence_reason} />
                             {f.event_type === 'estimate' && <span className="ml-1 rounded bg-sky-100 px-1.5 text-xs text-sky-900" title="From a business data site, which estimates this number. Correct it if you know the real figure.">estimate</span>}
                             {f.event_type === 'group_level' && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-900" title="This number is for the parent group, not only this company. Correct it if you know the company's own figure.">group-level</span>}</div>
                           <button className="text-xs text-red-700 underline" onClick={() => deleteFact(f)} aria-label={`Delete fact ${f.field.replaceAll('_', ' ')}: ${f.value}`}>Delete</button>
                         </div>
+                        {f.confidence === 'Low' && <p className="mt-1 text-xs font-medium text-red-800">Third-party, verify before use{f.confidence_reason ? `: ${f.confidence_reason}` : ''}</p>}
                         {f.quote && <blockquote className="mt-1 border-l-2 border-lime pl-2 text-xs text-slate">“{f.quote.slice(0, 220)}{f.quote.length > 220 ? '…' : ''}”</blockquote>}
                       </li>
                     ))}
