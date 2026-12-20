@@ -55,6 +55,12 @@ def footer(ms: MailSettings, workspace_id: str, to_email: str) -> str:
     return "\n".join(lines)
 
 
+def email_known_invalid(db, workspace_id: str, email: str) -> bool:
+    from app.modules.contacts.models import Contact
+    return db.scalar(select(Contact.id).where(Contact.workspace_id == workspace_id, Contact.email == (email or "").lower(),
+                                              Contact.email_status.in_(("invalid", "disposable")))) is not None
+
+
 def queue_draft(db, workspace_id: str, draft: EmailDraft, to_email: str) -> Message:
     if draft.status != "Approved":
         raise AppError(409, "DRAFT_NOT_APPROVED", "Only approved drafts can be sent.", "Approve it in the Review queue.")
@@ -105,6 +111,11 @@ def process_queue(db, workspace_id: str, sender: Sender | None = None, sleep=Non
             break
         if is_opted_out(db, workspace_id, m.to_email):
             m.status, m.error = "Blocked", "Recipient opted out"
+            result["blocked"] += 1
+            db.commit()
+            continue
+        if email_known_invalid(db, workspace_id, m.to_email):
+            m.status, m.error = "Blocked", "Email verifier: this address does not exist (sending it would bounce)"
             result["blocked"] += 1
             db.commit()
             continue

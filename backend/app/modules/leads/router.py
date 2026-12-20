@@ -61,12 +61,13 @@ def delete_lead(lead_id: str, db: Session = Depends(get_db), user: CurrentUser =
     from app.modules.campaigns.models import CampaignLead, FollowUp, Message
     from app.modules.outreach.models import EmailDraft
     from app.modules.replies.models import Reply
+    from app.modules.contacts.models import Contact
     from app.modules.research.models import AgentRun, Fact
 
     lead = CompanyRepo(db, user.workspace_id).get(lead_id)
     if not lead:
         raise not_found("lead")
-    for model in (FollowUp, Reply, Message, CampaignLead, EmailDraft, Fact, AgentRun):
+    for model in (FollowUp, Reply, Message, CampaignLead, EmailDraft, Fact, AgentRun, Contact):
         db.execute(sql_delete(model).where(model.company_id == lead.id, model.workspace_id == user.workspace_id))
     db.delete(lead)
     db.commit()

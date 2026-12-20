@@ -140,3 +140,20 @@ def decode_html(r: httpx.Response) -> str:
         return r.content.decode("utf-8")
     except UnicodeDecodeError:
         return r.text
+
+
+def fetch_html(url: str) -> str | None:
+    """Raw HTML of a page (for mailto links that text extraction drops). Same robots, SSRF and pacing rules."""
+    if is_blocked(url):
+        return None
+    with httpx.Client(follow_redirects=True, timeout=TIMEOUT_S, headers={"User-Agent": USER_AGENT}) as client:
+        if not robots_allows(url, client):
+            return None
+        _wait_turn(host_of(url))
+        try:
+            r = client.get(url)
+        except httpx.HTTPError:
+            return None
+        if any(is_blocked(str(x.url)) for x in [*r.history, r]) or r.status_code != 200:
+            return None
+        return decode_html(r) if "html" in r.headers.get("content-type", "") else None

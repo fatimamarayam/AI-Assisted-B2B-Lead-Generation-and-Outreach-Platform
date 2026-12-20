@@ -7,6 +7,7 @@ from app.core.errors import AppError, app_error_handler
 from app.modules.auth.router import router as auth_router
 from app.modules.icp.router import router as icp_router
 from app.modules.leads.router import router as leads_router
+from app.modules.contacts.router import router as contacts_router
 from app.modules.campaigns.router import public as public_router
 from app.modules.campaigns.router import router as campaigns_router
 from app.modules.dashboard.router import router as dashboard_router
@@ -33,7 +34,7 @@ async def security_headers(request, call_next):
     return response
 
 for r in (auth_router, profile_router, icp_router, leads_router, research_router, outreach_router,
-          campaigns_router, replies_router, dashboard_router, public_router):
+          campaigns_router, replies_router, dashboard_router, public_router, contacts_router):
     app.include_router(r, prefix="/api/v1")
 
 
