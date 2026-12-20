@@ -10,6 +10,8 @@ from app.core.errors import AppError
 from app.modules.leads.models import Company
 from app.modules.outreach.models import EmailDraft
 from app.modules.profile.models import BusinessProfile
+from app.agents.research.graph import host
+from app.agents.research.trust import FORUM_SITES, _ends
 from app.modules.research.models import Fact, Job
 
 # One checkpointer per process: a draft waiting for review keeps its graph state here.
@@ -19,8 +21,10 @@ CHECKPOINTER = InMemorySaver()
 
 def lead_payload(db, company: Company) -> dict:
     facts = db.scalars(select(Fact).where(Fact.company_id == company.id))
+    # forum / social media posts (Reddit, Quora ...) are shown with Low confidence but never used in an email
+    usable = [f for f in facts if f.origin == "user" or not _ends(host(f.source_url), FORUM_SITES)]
     return {"name": company.name, "facts": [
-        {"id": f.id, "field": f.field, "value": f.value, "quote": f.quote, "source_url": f.source_url} for f in facts]}
+        {"id": f.id, "field": f.field, "value": f.value, "quote": f.quote, "source_url": f.source_url} for f in usable]}
 
 
 def seller_payload(p: BusinessProfile) -> dict:

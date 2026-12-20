@@ -10,6 +10,9 @@ class LeadIn(BaseModel):
     employees: int | None = Field(default=None, ge=0)
     revenue_usd: int | None = Field(default=None, ge=0)
     ownership: str | None = None
+    region: str | None = None
+    beds: int | None = Field(default=None, ge=0)
+    budget_usd: int | None = Field(default=None, ge=0)
     tech_signals: list[str] = []
     description: str = ""
 
@@ -25,6 +28,9 @@ class LeadOut(BaseModel):
     employees: int | None
     revenue_usd: int | None
     ownership: str | None
+    region: str | None = None
+    beds: int | None = None
+    budget_usd: int | None = None
     tech_signals: list[str]
     origin: str
     status: str

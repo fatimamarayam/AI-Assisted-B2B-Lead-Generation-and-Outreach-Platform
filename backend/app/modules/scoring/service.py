@@ -31,11 +31,35 @@ def ownership_type(v: str | None) -> str | None:
     return None
 
 
+UAE_REGIONS = {"dubai": "Dubai", "jebel ali": "Dubai", "abu dhabi": "Abu Dhabi", "al ain": "Abu Dhabi",
+               "mussafah": "Abu Dhabi", "sharjah": "Sharjah", "khor fakkan": "Sharjah", "ajman": "Ajman",
+               "ras al khaimah": "Ras Al Khaimah", "rak": "Ras Al Khaimah", "fujairah": "Fujairah",
+               "umm al quwain": "Umm Al Quwain"}
+IT_SPEND_SHARE = 0.035  # healthcare providers spend roughly 3-4% of revenue on IT (assumption, stated in reasons)
+
+
+def region_from_city(city: str | None) -> str | None:
+    """'Al Qusaidat, Ras Al Khaimah' -> 'Ras Al Khaimah' (the emirate is the region for UAE leads)."""
+    if not city:
+        return None
+    for part in [city] + re.split(r"[,/|]", city):
+        r = UAE_REGIONS.get(part.strip().lower())
+        if r:
+            return r
+    return None
+
+
+def estimate_budget(revenue_usd: int | None) -> int | None:
+    return int(revenue_usd * IT_SPEND_SHARE) if revenue_usd else None
+
+
 def lead_to_dict(c: Company) -> dict:
     return {
         "industry": c.industry, "country": c.country, "city": c.city,
         "location": {"city": c.city, "country": c.country} if (c.city or c.country) else None,
         "employees": c.employees, "revenue_usd": c.revenue_usd,
+        "region": c.region or region_from_city(c.city), "beds": c.beds,
+        "budget_usd": c.budget_usd or estimate_budget(c.revenue_usd),
         "ownership": ownership_type(c.ownership), "tech_signals": c.tech_signals or [],
     }
 

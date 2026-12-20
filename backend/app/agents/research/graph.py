@@ -398,6 +398,27 @@ def employees_from(company: str, docs: list[dict], domain: str | None) -> dict |
     return None
 
 
+_BEDS = re.compile(r"\b(\d{2,4}(?:,\d{3})?)\s*[- ]?\s*(?:\+\s*)?(?:in-?patient\s+|inpatient\s+|licensed\s+)?beds?\b|"
+                   r"\bbed\s+capacity\s+of\s+(\d{2,4}(?:,\d{3})?)\b", re.I)
+
+
+def beds_from(company: str, docs: list[dict], domain: str | None) -> dict | None:
+    """Rule step (20 Dec meeting: hospital leads need their size): '250-bed hospital' on the company's own
+    site, or on a page about this company, becomes a cited bed count."""
+    for d in sorted(docs, key=lambda d: 0 if same_site(d["url"], domain) else 1):
+        if not (same_site(d["url"], domain) or is_relevant(company, d["text"])):
+            continue
+        for sentence in re.split(r"(?<=[.!?])\s+", d["text"]):
+            m = _BEDS.search(sentence)
+            if m:
+                n = int((m.group(1) or m.group(2)).replace(",", ""))
+                if 10 <= n <= 5000:
+                    q = window(sentence, m.start())
+                    return {"field": "beds", "value": str(n), "quote": q, "source_url": d["url"],
+                            "event_type": "group_level" if group_level(company, q) else None}
+    return None
+
+
 def corroborated(value: str, docs: list[dict]) -> bool:
     """A name from an ordinary website is accepted when at least two different websites name the same person
     (evaluation #1: the real CEOs were dropped because they appeared only on non-official sites)."""
@@ -586,6 +607,9 @@ def build_graph(tools: ResearchTools):
         if not any(f["field"] == "employees" for f in kept):
             staff = employees_from(s["company"], s["docs"], s.get("domain"))
             kept += [staff] if staff else []
+        if not any(f["field"] == "beds" for f in kept):
+            beds = beds_from(s["company"], s["docs"], s.get("domain"))
+            kept += [beds] if beds else []
         if not any(f["field"] == "tech_signal" for f in kept):
             kept += tech_signals_from(s["docs"], s.get("domain"))
         return {"facts": kept, "dropped": dropped + untrusted + weak,

@@ -91,7 +91,7 @@ def test_research_endpoint_saves_cited_facts_and_fills_profile(client):
         assert updated["industry"] == "Hospital" and updated["city"] == "Dubai" and updated["employees"] == 1500
         assert updated["domain"] == "sample-hospital.example.com"
         facts = client.get(f"/api/v1/leads/{lead['id']}/facts", headers=h).json()
-        assert len(facts) == 6 and all(f["source_url"] and f["origin"] == "agent" for f in facts)  # +country derived from Dubai
+        assert len(facts) == 7 and all(f["source_url"] and f["origin"] == "agent" for f in facts)  # +country derived from Dubai, +beds (300-bed) rule
     finally:
         app.dependency_overrides.clear()
 

@@ -63,7 +63,7 @@ def test_score_endpoint(client):
     lead = client.post("/api/v1/leads", headers=h, json={
         "name": "Example Hospital", "website": "example-hospital.test", "industry": "Hospital",
         "country": "UAE", "city": "Dubai", "employees": 1200, "ownership": "Private",
-        "tech_signals": ["Legacy HIS", "New facility"]}).json()
+        "beds": 250, "revenue_usd": 60_000_000, "tech_signals": ["Legacy HIS", "New facility"]}).json()
     s = client.get(f"/api/v1/leads/{lead['id']}/score", params={"icp_id": icp["id"]}, headers=h).json()
     assert s["tier"] == "Hot"
     assert 0 <= s["fit_score"] <= 100

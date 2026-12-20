@@ -11,6 +11,7 @@ EXCL = [Exclusion(**e) for e in ICP["exclusions"]]
 STRONG = {
     "industry": "Hospital", "location": {"city": "Dubai", "country": "UAE"},
     "employees": 1500, "revenue_usd": 90_000_000, "ownership": "Private",
+    "region": "Dubai", "beds": 300, "budget_usd": 3_150_000,
     "tech_signals": ["Legacy HIS", "New facility", "Hiring IT", "Digital transformation"],
 }
 

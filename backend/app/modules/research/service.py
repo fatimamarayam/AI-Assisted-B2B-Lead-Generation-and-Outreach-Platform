@@ -13,7 +13,8 @@ MAX_RETRIES = 2  # FR-M05-06
 
 # Profile facts that also fill the company's own columns (first fact wins; user facts win over agent).
 COLUMN_FIELDS = {"industry": "industry", "country": "country", "city": "city", "ownership": "ownership",
-                 "description": "description"}
+                 "description": "description", "region": "region"}
+NUMBER_COLUMNS = ("employees", "revenue_usd", "beds", "budget_usd")
 
 
 def apply_facts_to_company(c: Company, facts: list[Fact]) -> None:
@@ -24,10 +25,10 @@ def apply_facts_to_company(c: Company, facts: list[Fact]) -> None:
     for f in user_first:
         # user facts always win; agent facts only fill columns that are still empty
         col = _col(f.field)
-        if col == "employees" and f.origin == "agent" and getattr(f, "event_type", None) == "group_level":
+        if col in ("employees", "beds") and f.origin == "agent" and getattr(f, "event_type", None) == "group_level":
             continue  # the parent group's headcount is not the lead's size: leave it unknown (lab run on 5.6)
         if col and col not in seen:
-            value = to_int(f.value) if col in ("employees", "revenue_usd") else f.value
+            value = to_int(f.value) if col in NUMBER_COLUMNS else f.value
             if col != "description" and isinstance(value, str):
                 value = value[:200]
             if value not in (None, "") and (f.origin == "user" or getattr(c, col) in (None, "")):
@@ -44,7 +45,7 @@ def apply_facts_to_company(c: Company, facts: list[Fact]) -> None:
 
 
 def _col(field: str) -> str | None:
-    return COLUMN_FIELDS.get(field) or (field if field in ("employees", "revenue_usd") else None)
+    return COLUMN_FIELDS.get(field) or (field if field in NUMBER_COLUMNS else None)
 
 
 def clear_agent_values(c: Company, old_agent_facts: list[Fact], new_fields: set[str] | None = None) -> None:

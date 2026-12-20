@@ -10,7 +10,7 @@ from rapidfuzz import fuzz
 from app.core.errors import AppError
 
 MAX_ROWS = 1000
-FIELDS = ["name", "website", "industry", "country", "city", "employees", "revenue_usd", "ownership", "description"]
+FIELDS = ["name", "website", "industry", "country", "city", "employees", "revenue_usd", "ownership", "region", "beds", "budget_usd", "description"]
 
 # Header words that suggest a platform field (used to pre-fill the mapping dropdowns).
 _HINTS = {
@@ -21,6 +21,9 @@ _HINTS = {
     "city": ["city", "emirate", "location"],
     "employees": ["employees", "size", "company size", "headcount", "staff"],
     "revenue_usd": ["revenue", "turnover", "annual revenue"],
+    "region": ["region", "state", "province"],
+    "beds": ["beds", "bed count", "bed capacity", "number of beds"],
+    "budget_usd": ["budget", "it budget", "tech budget", "budget usd"],
     "ownership": ["ownership", "owner type"],
     "description": ["description", "about", "notes", "business needs"],
 }
@@ -111,7 +114,7 @@ def map_row(row: dict, mapping: dict[str, str | None]) -> dict:
         if not field or field not in FIELDS:
             continue
         val = row.get(col, "")
-        if field in ("employees", "revenue_usd"):
+        if field in ("employees", "revenue_usd", "beds", "budget_usd"):
             out[field] = to_int(val)
         elif val:
             out[field] = val

@@ -11,6 +11,7 @@ from app.core.deps import CurrentUser, current_user
 from app.core.errors import not_found
 from app.modules.leads.models import Company
 from app.modules.research.models import Fact, Job
+from app.agents.research.trust import source_confidence
 from app.modules.research.service import apply_facts_to_company, run_research_job
 
 router = APIRouter(tags=["M05 Company Research"])
@@ -48,6 +49,13 @@ class FactOut(FactIn):
     event_type: str | None
     origin: str
     retrieved_at: datetime
+    confidence: str = "Low"  # High | Medium | Low | User (20 Dec meeting)
+    confidence_reason: str = ""
+
+
+def fact_out(f: Fact, domain: str | None) -> FactOut:
+    level, reason = source_confidence(f.source_url, domain, f.event_type, f.origin)
+    return FactOut.model_validate(f).model_copy(update={"confidence": level, "confidence_reason": reason})
 
 
 @router.post("/research", response_model=JobOut, status_code=202)
@@ -94,8 +102,9 @@ def _lead(db: Session, user: CurrentUser, lead_id: str) -> Company:
 
 @router.get("/leads/{lead_id}/facts", response_model=list[FactOut])
 def list_facts(lead_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(current_user)):
-    _lead(db, user, lead_id)
-    return list(db.scalars(select(Fact).where(Fact.company_id == lead_id).order_by(Fact.field)))
+    company = _lead(db, user, lead_id)
+    facts = db.scalars(select(Fact).where(Fact.company_id == lead_id).order_by(Fact.field))
+    return [fact_out(f, company.domain) for f in facts]
 
 
 @router.post("/leads/{lead_id}/facts", response_model=FactOut, status_code=201)
@@ -107,7 +116,7 @@ def add_fact(lead_id: str, data: FactIn, db: Session = Depends(get_db), user: Cu
     db.flush()
     apply_facts_to_company(company, list(db.scalars(select(Fact).where(Fact.company_id == lead_id))))
     db.commit()
-    return fact
+    return fact_out(fact, company.domain)
 
 
 @router.delete("/leads/{lead_id}/facts/{fact_id}", status_code=204)

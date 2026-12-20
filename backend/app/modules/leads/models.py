@@ -17,6 +17,9 @@ class Company(Base, TenantMixin):
     employees: Mapped[int | None] = mapped_column(Integer, nullable=True)
     revenue_usd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     ownership: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    region: Mapped[str | None] = mapped_column(String(80), nullable=True)  # emirate / state / region
+    beds: Mapped[int | None] = mapped_column(Integer, nullable=True)  # hospital size (healthcare ICPs)
+    budget_usd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # estimated yearly IT budget
     tech_signals: Mapped[list] = mapped_column(JSON, default=list)
     description: Mapped[str] = mapped_column(Text, default="")
     origin: Mapped[str] = mapped_column(String(20), default="Manual")  # Imported | Discovered | Manual
