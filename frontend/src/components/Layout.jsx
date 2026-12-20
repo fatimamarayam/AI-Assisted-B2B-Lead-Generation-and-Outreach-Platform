@@ -8,6 +8,7 @@ const NAV = [
   ['Overview', [['/', 'Dashboard']]],
   ['Prospecting', [['/icps', 'ICPs'], ['/leads', 'Leads']]],
   ['Outreach', [['/review', 'Review queue', 'review'], ['/campaigns', 'Campaigns'], ['/inbox', 'Inbox', 'followUps']]],
+  ['Tools', [['/email-verifier', 'Email verifier']]],
   ['Workspace', [['/settings', 'Settings']]],
 ]
 

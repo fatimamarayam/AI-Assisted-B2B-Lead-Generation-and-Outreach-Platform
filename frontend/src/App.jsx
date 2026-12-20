@@ -10,6 +10,7 @@ import Campaigns from './pages/Campaigns'
 import Inbox from './pages/Inbox'
 import Review from './pages/Review'
 import Settings from './pages/Settings'
+import EmailVerifier from './pages/EmailVerifier'
 
 function Private({ children }) {
   return getToken() ? children : <Navigate to="/login" replace />
@@ -27,6 +28,7 @@ export default function App() {
         <Route path="/" element={<Dashboard />} />
         <Route path="/icps" element={<Icps />} />
         <Route path="/leads" element={<Leads />} />
+        <Route path="/email-verifier" element={<EmailVerifier />} />
         <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/review" element={<Review />} />
         <Route path="/inbox" element={<Inbox />} />

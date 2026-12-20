@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { bestContact } from '../components/Contacts'
 import { useAutoRefresh, useLive } from '../components/live'
 import { Badge, EmptyState, PageHeader, Spinner, useDialog, useToast } from '../components/ui'
 
@@ -28,6 +29,11 @@ function CampaignDetail({ c, leads, onChanged }) {
   const load = useCallback(() => api(`/campaigns/${c.id}/progress`).then((d) => {
     setP(d)
     setTo((old) => ({ ...Object.fromEntries(d.rows.filter((r) => r.to_email).map((r) => [r.lead_id, r.to_email])), ...old }))
+    // prefill each lead's best verified contact (Hunter-style contacts) where no address is set yet
+    d.rows.filter((r) => !r.to_email).forEach((r) => api(`/leads/${r.lead_id}/contacts`).then((l) => {
+      const b = bestContact(l)
+      if (b) setTo((old) => (old[r.lead_id] ? old : { ...old, [r.lead_id]: b.email }))
+    }).catch(() => {}))
   }).catch((e) => toast(e.message, 'error')), [c.id, toast])
   useAutoRefresh(load, 10000)
 

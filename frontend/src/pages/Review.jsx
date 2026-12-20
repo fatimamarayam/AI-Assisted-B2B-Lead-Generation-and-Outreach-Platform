@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { STATUS_HELP, StatusBadge, useBestContact } from '../components/Contacts'
 import { useAutoRefresh, useLive } from '../components/live'
 import { Badge, EmptyState, PageHeader, Spinner, useDialog, useToast } from '../components/ui'
 
@@ -19,6 +20,9 @@ export default function Review() {
   const [text, setText] = useState({ subject: '', body: '' })
   const [busy, setBusy] = useState('')
   const [to, setTo] = useState('')
+  const best = useBestContact(current?.status === 'Approved' ? current.company_id : null)
+  // prefill To with the lead's best contact (first valid personal, then accept-all/unknown, then generic)
+  useEffect(() => { if (best?.email) setTo((t) => t || best.email) }, [best])
   const [maxWords, setMaxWords] = useState(150)
 
   const load = useCallback(async () => {
@@ -135,6 +139,10 @@ export default function Review() {
                 <label className="label min-w-0 flex-1 basis-56">Send to
                   <input className="input mt-1" type="email" required placeholder="generic company address, e.g. info@company.com" value={to} onChange={(e) => setTo(e.target.value)} />
                 </label>
+                {best && to === best.email && (
+                  <p className="w-full text-xs">{best.name || 'Company inbox'}{best.title ? ` · ${best.title}` : ''} <StatusBadge status={best.email_status} />
+                    {STATUS_HELP[best.email_status] && <span className="ml-1 text-amber-800">{STATUS_HELP[best.email_status]}</span>}</p>)}
+                {best === null && <p className="w-full text-xs text-slate">No contacts for this lead yet. Open the lead and use Contacts to find a verified address.</p>}
                 <button className="btn" disabled={!!busy || !to}>{busy === 'send' && <Spinner />}Send</button>
               </form>)}
             {current.status === 'Sent' && <p className="rounded-md bg-teal/10 p-3 text-sm text-teal">This email was sent. Replies are logged in the Inbox.</p>}

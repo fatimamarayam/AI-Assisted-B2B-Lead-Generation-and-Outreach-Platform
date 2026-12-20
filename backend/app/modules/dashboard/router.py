@@ -5,11 +5,12 @@ from collections import Counter
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.deps import CurrentUser, current_user
+from app.modules.contacts.models import Contact
 from app.modules.campaigns.models import Campaign, CampaignLead, Message
 from app.modules.leads.models import Company
 from app.modules.outreach.models import EmailDraft
@@ -89,7 +90,15 @@ def stats(icp_id: str | None = None, db: Session = Depends(get_db), user: Curren
         per_campaign.append({"campaign_id": camp.id, "name": camp.name, "sent": len(sent), "replied": len(replied),
                              "reply_rate": round(len(replied) / len(sent), 3) if sent else 0.0,
                              "positive_reply_rate": round(len(positive) / len(sent), 3) if sent else 0.0})
-    return {"icp_id": icp.id if icp else None, "campaigns": per_campaign,
+    # Hunter-style usage counters (20 Dec): leads, contacts found, verified emails, emails sent
+    in_ws = Contact.company_id.in_(select(Company.id).where(Company.workspace_id == ws))
+    counters = {
+        "leads": db.scalar(select(func.count()).select_from(Company).where(Company.workspace_id == ws)) or 0,
+        "contacts": db.scalar(select(func.count()).select_from(Contact).where(in_ws, Contact.email != "")) or 0,
+        "verified": db.scalar(select(func.count()).select_from(Contact).where(in_ws, Contact.email_status == "valid")) or 0,
+        "sent": db.scalar(select(func.count()).select_from(Message).where(Message.workspace_id == ws, Message.status == "Sent")) or 0,
+    }
+    return {"icp_id": icp.id if icp else None, "campaigns": per_campaign, "counters": counters,
             "tiers": {t: tiers.get(t, 0) for t in ("Hot", "Warm", "Cold", "Disqualified")},
             "score_histogram": [{"range": f"{i * 10}-{i * 10 + 9 if i < 9 else 100}", "count": n} for i, n in enumerate(buckets)],
             "top_triggers": [{"type": t, "count": n} for t, n in triggers.most_common(5)],

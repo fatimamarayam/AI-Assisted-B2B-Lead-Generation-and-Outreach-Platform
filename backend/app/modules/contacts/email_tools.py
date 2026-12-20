@@ -37,13 +37,23 @@ def dns_mx(domain: str) -> list[str]:
         return []
 
 
+# A 5xx reply only means "no such mailbox" when it says so. Policy refusals (5.7.x, e.g. "client host blocked
+# using Spamhaus", which the lab network gets from Outlook) say nothing about the mailbox: treated as unknown.
+NO_MAILBOX = re.compile(r"5\.1\.[01]|user unknown|no such user|does not exist|recipient (address )?rejected|"
+                        r"invalid recipient|mailbox (is )?unavailable|address rejected|not found", re.I)
+
+
+def rcpt_meaning(code: int, message: str) -> int | None:
+    return None if code >= 500 and not NO_MAILBOX.search(message) else code
+
+
 def smtp_rcpt(mx_host: str, email: str, timeout: float = 8.0) -> int | None:
     try:
         with smtplib.SMTP(mx_host, 25, timeout=timeout) as s:
             s.ehlo_or_helo_if_needed()
             s.mail("verify@leadora.invalid")
-            code, _ = s.rcpt(email)
-            return code
+            code, msg = s.rcpt(email)
+            return rcpt_meaning(code, msg.decode("utf-8", "replace"))
     except Exception:
         return None
 

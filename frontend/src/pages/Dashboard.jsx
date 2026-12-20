@@ -71,6 +71,16 @@ export default function Dashboard() {
           </section>
         )}
 
+        {stats?.counters && (
+          <section aria-label="Usage" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[['Leads', stats.counters.leads, '/leads'], ['Contacts found', stats.counters.contacts, '/leads'],
+              ['Verified emails', stats.counters.verified, '/email-verifier'], ['Emails sent', stats.counters.sent, '/campaigns']].map(([label, n, to]) => (
+              <Link key={label} to={to} className="card block p-4 transition hover:border-teal/40">
+                <div className="text-xs uppercase tracking-wide text-slate">{label}</div>
+                <div className="mt-1 text-2xl font-bold text-teal">{n.toLocaleString()}</div>
+              </Link>))}
+          </section>)}
+
         <section className="card" aria-label="Fit score per lead">
           <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-semibold">Fit score per lead</h2>

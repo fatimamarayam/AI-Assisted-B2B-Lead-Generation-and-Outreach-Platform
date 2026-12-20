@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import ImportWizard from '../components/ImportWizard'
+import { LeadContacts } from '../components/Contacts'
 import { useAutoRefresh, useLive } from '../components/live'
 import { Badge, Bar, Drawer, EmptyState, PageHeader, Spinner, useDialog, useToast } from '../components/ui'
 
@@ -113,6 +114,7 @@ export default function Leads() {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [detail, setDetail] = useState(null)
+  const [drawerTab, setDrawerTab] = useState('overview')
   const [facts, setFacts] = useState(null)
   const [selected, setSelected] = useState([])
   const [query, setQuery] = useState('')
@@ -154,7 +156,7 @@ export default function Leads() {
   }
 
   async function openDetail(l) {
-    setDetail(l); setFacts(null); setHistory(null)
+    setDetail(l); setFacts(null); setHistory(null); setDrawerTab('overview')
     api(`/leads/${l.id}/messages`).then(setHistory).catch(() => setHistory([]))  // FR-M08-04
     setFacts(await api(`/leads/${l.id}/facts`).catch(() => []))
   }
@@ -364,6 +366,13 @@ export default function Leads() {
             <div className="flex flex-wrap gap-2"><Badge value={detail.status} /><Badge value={score?.tier} />
               {detail.origin === 'Discovered' && <Badge value="Discovered" />}
               {detail.domain && <a className="text-xs underline" href={`https://${detail.domain}`} target="_blank" rel="noreferrer">{detail.domain} ↗</a>}</div>
+            <div role="tablist" aria-label="Lead details" className="flex gap-1 border-b border-slate/15">
+              {[['overview', 'Overview'], ['contacts', 'Contacts']].map(([k, l]) => (
+                <button key={k} role="tab" aria-selected={drawerTab === k} onClick={() => setDrawerTab(k)}
+                  className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${drawerTab === k ? 'border-teal text-teal' : 'border-transparent text-slate hover:text-teal'}`}>{l}</button>))}
+            </div>
+            {drawerTab === 'contacts' && <LeadContacts lead={detail} facts={facts} />}
+            <div className={drawerTab === 'contacts' ? 'hidden' : 'space-y-6'}>
             <dl className="grid grid-cols-3 gap-2 rounded-lg border border-slate/10 p-3 text-xs">
               {[['Region', detail.region || detail.city], ['Beds', detail.beds], ['Est. IT budget', detail.budget_usd ? `${usd(detail.budget_usd)}/yr` : null]].map(([k, v]) => (
                 <div key={k}><dt className="text-slate">{k}</dt><dd className="font-semibold">{v ?? 'unknown'}</dd></div>))}
@@ -437,6 +446,7 @@ export default function Leads() {
                   </ul>
                 )}
             </section>
+            </div>
           </div>
         </Drawer>
       )}
