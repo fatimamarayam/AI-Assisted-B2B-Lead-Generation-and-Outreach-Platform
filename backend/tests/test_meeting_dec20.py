@@ -43,3 +43,10 @@ def test_api_fields_and_confidence(client):
     assert r.json()["confidence"] == "User"
     facts = client.get(f"/api/v1/leads/{lead['id']}/facts", headers=auth_headers).json()
     assert facts and all("confidence" in f for f in facts)
+
+
+def test_thinking_models_answer_directly():
+    from app.gateway.llm import PROVIDERS, is_thinking_model
+    assert is_thinking_model("qwen3:4b") and is_thinking_model("qwen3.5:4b")
+    assert not is_thinking_model("qwen2.5:7b") and not is_thinking_model("qwen3:4b-instruct-2507-q4_K_M")
+    assert PROVIDERS["groq"][1] == "openai/gpt-oss-20b"
