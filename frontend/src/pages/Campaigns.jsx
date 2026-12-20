@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { bestContact } from '../components/Contacts'
+import SequenceSettings from '../components/Sequence'
 import { useAutoRefresh, useLive } from '../components/live'
 import { Badge, EmptyState, PageHeader, Spinner, useDialog, useToast } from '../components/ui'
 
@@ -85,6 +86,7 @@ function CampaignDetail({ c, leads, onChanged }) {
   if (!p) return <p className="mt-4 text-sm text-slate"><Spinner /> Loading…</p>
   return (
     <div className="mt-4 space-y-4 border-t border-slate/10 pt-4">
+      <SequenceSettings c={c} onChanged={onChanged} />
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-7" aria-label="Progress">
         {STAGES.map(([k, cls]) => (
           <div key={k} className="rounded-md bg-mist/60 p-2 text-center">

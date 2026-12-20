@@ -185,18 +185,24 @@ export default function Leads() {
   // Apollo-style bulk enrichment: website search + an email for every decision maker, for each selected lead
   const [enriching, setEnriching] = useState('')
   async function findEmails() {
-    const list = leads.filter((l) => selected.includes(l.id) && l.domain)
-    if (!list.length) return toast('The selected leads have no website. Add one first.', 'error')
-    let found = 0
-    for (const [i, l] of list.entries()) {
-      setEnriching(`${i + 1}/${list.length}`)
-      try { found += (await api(`/leads/${l.id}/domain-search`, { method: 'POST' })).length } catch { /* next lead */ }
-      const fs = await api(`/leads/${l.id}/facts`).catch(() => [])
-      for (const f of fs.filter((x) => x.field === 'decision_maker')) {
-        try { await api(`/leads/${l.id}/contacts/find`, { method: 'POST', body: { name: f.value } }); found++ } catch { /* not found */ }
-      }
-    }
-    setEnriching(''); toast(`Found ${found} email(s) for ${list.length} lead(s). See the Email column.`); load()
+    const ids = leads.filter((l) => selected.includes(l.id) && l.domain).map((l) => l.id)
+    if (!ids.length) return toast('The selected leads have no website. Add one first.', 'error')
+    setEnriching('…')
+    try {
+      startJob(await api('/contacts/bulk-domain-search', { method: 'POST', body: { lead_ids: ids } }), 'Contacts')
+      toast(`Searching ${ids.length} website(s) for emails. It runs in the background.`); setSelected([])
+    } catch (e) { toast(e.message, 'error') } finally { setEnriching('') }
+  }
+  // bulk bar: add the selected leads to a campaign
+  const [campaigns, setCampaigns] = useState([])
+  useEffect(() => { api('/campaigns').then((l) => setCampaigns(l.filter((c) => c.status !== 'Archived'))).catch(() => {}) }, [])
+  async function addToCampaign(id) {
+    const c = campaigns.find((x) => x.id === id)
+    if (!c) return
+    try {
+      await api(`/campaigns/${id}/leads`, { method: 'POST', body: { lead_ids: selected } })
+      toast(`${selected.length} lead(s) added to "${c.name}".`); setSelected([])
+    } catch (e) { toast(e.message, 'error') }
   }
 
   async function removeSelected() {
@@ -333,11 +339,16 @@ export default function Leads() {
                 title="Write a personal email for each selected lead. Nothing is sent until you approve it.">Draft email</button>
               <button className="btn-ghost" disabled={!selected.length || busy || !!enriching} onClick={findEmails}
                 title="Search each company's website and find emails for its decision makers">{enriching ? <><Spinner />Finding {enriching}</> : 'Find emails'}</button>
+              {campaigns.length > 0 && (
+                <select className="input w-auto py-2" value="" disabled={!selected.length} onChange={(e) => addToCampaign(e.target.value)} aria-label="Add selected leads to a campaign">
+                  <option value="">Add to campaign…</option>{campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>)}
               <button className="btn-ghost text-red-700" disabled={!selected.length || busy} onClick={removeSelected}>Delete</button>
             </div>
           </div>
 
-          {!loaded ? <div className="p-6 text-sm text-slate"><Spinner /> Loading leads…</div>
+          {!loaded ? <div className="space-y-3 p-4" aria-busy="true" aria-label="Loading leads">{[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="flex animate-pulse items-center gap-4"><div className="h-4 w-4 rounded bg-mist" /><div className="h-4 flex-1 rounded bg-mist" /><div className="h-4 w-24 rounded bg-mist" /><div className="h-4 w-32 rounded bg-mist" /></div>))}</div>
             : leads.length === 0 ? (
               <div className="p-6"><EmptyState title="No leads yet"
                 text="Choose one of the three ways above: add one company, upload a file, or let the AI agent find companies for you."
@@ -369,7 +380,7 @@ export default function Leads() {
                           <td className="td text-xs">{l.best_email ? <div className="flex flex-col items-start gap-1"><span className="max-w-44 truncate" title={l.best_email}>{l.best_email}</span><StatusBadge status={l.best_email_status} /></div>
                             : <button className="underline text-slate" onClick={(e) => { e.stopPropagation(); openDetail(l, 'contacts') }}>Find email</button>}</td>
                           <td className="td"><Badge value={l.status} /></td>
-                          <td className="td">{s ? <div className="flex items-center gap-2"><b className="w-7">{s.fit_score.toFixed(0)}</b><Bar value={s.fit_score} /></div> : <Spinner className="text-slate" />}</td>
+                          <td className="td">{s ? <div className="flex items-center gap-2"><b className="w-7">{s.fit_score.toFixed(0)}</b><Bar value={s.fit_score} /></div> : icpId ? <Spinner className="text-slate" /> : <span className="text-xs text-slate">No ICP</span>}</td>
                           <td className="td"><Badge value={s?.tier} />{s?.needs_research && <div className="text-xs text-amber-700">Needs research</div>}</td>
                           <td className="td text-slate">{s ? `${Math.round(s.completeness * 100)}%` : ''}</td>
                         </tr>

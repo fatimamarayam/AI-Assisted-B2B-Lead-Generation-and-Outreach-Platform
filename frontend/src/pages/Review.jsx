@@ -34,6 +34,14 @@ export default function Review() {
 
   const changed = current && (text.subject !== current.subject || text.body !== current.body)
 
+  // sequence follow-ups carry "Follow-up N" in their history (backend sequences.py)
+  const followupStep = (d) => (d.history || []).map((h) => /^Follow-up (\d+)/.exec(h.note || '')?.[1]).find(Boolean)
+  async function runFollowups() {
+    setBusy('followups')
+    try { const r = await api('/follow-ups/run', { method: 'POST' }); toast(r.drafted ? `${r.drafted} follow-up draft(s) added to the queue.` : 'No follow-ups are due yet.'); load() }
+    catch (e) { toast(e.message, 'error') } finally { setBusy('') }
+  }
+
   async function open(d) {
     if (changed && !(await dialog.confirm({ title: 'Discard your changes?', message: 'You edited this email but did not save it.', okText: 'Discard', danger: true }))) return
     setCurrent(d); setText({ subject: d.subject, body: d.body }); setTo('')
@@ -79,7 +87,8 @@ export default function Review() {
 
   return (
     <div>
-      <PageHeader title="Review queue" subtitle="Every email is checked by you before it can be sent. Nothing leaves Leadora without your approval." />
+      <PageHeader title="Review queue" subtitle="Every email is checked by you before it can be sent. Nothing leaves Leadora without your approval."
+        actions={<button className="btn-ghost" disabled={!!busy} onClick={runFollowups} title="Write the follow-ups that are due now (normally every 15 minutes)">{busy === 'followups' && <Spinner />}Generate due follow-ups now</button>} />
       <div className="grid gap-4 lg:grid-cols-[240px_1fr_250px]">
         <div className="card space-y-2 p-2">
           <div role="tablist" aria-label="Filter drafts" className="flex flex-wrap gap-1 p-1">
@@ -95,7 +104,7 @@ export default function Review() {
               className={`w-full rounded-md p-2 text-left text-sm ${current?.id === d.id ? 'bg-mist ring-1 ring-teal/20' : 'hover:bg-mist/60'}`}>
               <div className="truncate font-medium">{leads[d.company_id]?.name || 'Lead'}</div>
               <div className="truncate text-xs text-slate">{d.subject || '…'}</div>
-              <Badge value={d.status} className="mt-1" />
+              <Badge value={d.status} className="mt-1" />{followupStep(d) && <span className="ml-1 mt-1 inline-block rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-900">Follow-up {followupStep(d)}</span>}
             </button>
           ))}
         </div>

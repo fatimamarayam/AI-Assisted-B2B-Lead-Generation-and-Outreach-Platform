@@ -1,7 +1,7 @@
 ﻿import { useEffect, useState } from 'react'
 import { api } from '../api'
 import IcpEditor, { BLANK_ICP, FIELDS } from '../components/IcpEditor'
-import { EmptyState, PageHeader, useDialog, useToast } from '../components/ui'
+import { EmptyState, PageHeader, Spinner, useDialog, useToast } from '../components/ui'
 
 export default function Icps() {
   const toast = useToast()
@@ -10,6 +10,18 @@ export default function Icps() {
   const [templates, setTemplates] = useState([])
   const [open, setOpen] = useState(null)
   const [editing, setEditing] = useState(null) // ICP object, or BLANK_ICP for a new one
+
+  // Apollo-style: describe the customer in one sentence, the AI drafts the ICP, the user reviews it in the editor
+  const [text, setText] = useState('')
+  const [drafting, setDrafting] = useState(false)
+  async function fromText(e) {
+    e.preventDefault(); setDrafting(true)
+    try {
+      const d = await api('/icps/from-text', { method: 'POST', body: { text } })
+      setEditing({ ...BLANK_ICP, ...d, attributes: (d.attributes || []).map((a) => ({ values: [], related: [], countries: [], min: null, max: null, weight: 5, ...a })), exclusions: d.exclusions || [] })
+      toast('Draft ready. Check the attributes and weights, then click Save ICP.')
+    } catch (err) { toast(err.message, 'error') } finally { setDrafting(false) }
+  }
 
   const load = () => api('/icps').then(setIcps).catch((e) => toast(e.message, 'error'))
   useEffect(() => { load(); api('/icp-templates').then(setTemplates).catch(() => {}) }, [])
@@ -46,6 +58,17 @@ export default function Icps() {
     <div className="space-y-6">
       <PageHeader title="Ideal Customer Profiles" subtitle="Describe who you sell to. Every lead gets a fit score against the ICP you choose."
         actions={<button className="btn" onClick={() => setEditing(BLANK_ICP)}>+ New ICP</button>} />
+      <form onSubmit={fromText} className="card space-y-3 border-teal/30 bg-gradient-to-br from-white to-lime/10" aria-label="Build an ICP from a description">
+        <div><h2 className="font-semibold">Describe your ideal customer</h2>
+          <p className="hint">Write it the way you would say it. The AI turns it into attributes and weights that you can review before saving.</p></div>
+        <textarea className="input h-20" required minLength={10} value={text} onChange={(e) => setText(e.target.value)}
+          placeholder="Private hospitals in Dubai and Abu Dhabi with 100+ beds, expanding, not government"
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.currentTarget.form.requestSubmit() }} />
+        <div className="flex flex-wrap items-center gap-3">
+          <button className="btn" disabled={drafting || text.trim().length < 10}>{drafting && <Spinner />}{drafting ? 'Building…' : '✦ Build ICP with AI'}</button>
+          <span className="text-xs text-slate">Ctrl + Enter also works. Nothing is saved until you click Save ICP.</span>
+        </div>
+      </form>
       <div className="card">
         <h2 className="font-semibold">Start from a template</h2>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">

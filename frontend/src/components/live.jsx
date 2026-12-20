@@ -55,7 +55,7 @@ export function LiveProvider({ children }) {
               else toast(added ? `${added} new lead(s) found and added. Look for the "Discovered" badge.` : 'Search finished, but no new companies matched your ICP.')
               continue
             }
-            const what = j.label === 'Drafting' ? 'Email drafting' : 'Research'
+            const what = j.label === 'Drafting' ? 'Email drafting' : j.label === 'Contacts' ? 'Email search' : 'Research'
             if (n.status === 'Failed') toast(`${what} failed for ${n.failed} of ${n.total}. Open the lead to see why.`, 'error')
             else toast(`${what} finished: ${n.done} of ${n.total} done${n.failed ? `, ${n.failed} failed` : ''}.`)
           }
@@ -93,7 +93,7 @@ function JobTray({ jobs, onDismiss }) {
       {jobs.map((j) => {
         const live = RUNNING.includes(j.status)
         const pct = j.total ? ((j.done + j.failed) / j.total) * 100 : 0
-        const what = j.label === 'Drafting' ? 'Drafting emails' : j.label === 'Discovering' ? 'Finding new leads' : 'Researching leads'
+        const what = j.label === 'Drafting' ? 'Drafting emails' : j.label === 'Discovering' ? 'Finding new leads' : j.label === 'Contacts' ? 'Finding emails' : 'Researching leads'
         return (
           <div key={j.id} className="card space-y-2 p-4 text-sm shadow-lg">
             <div className="flex items-center justify-between">
