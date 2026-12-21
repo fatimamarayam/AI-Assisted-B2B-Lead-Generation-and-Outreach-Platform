@@ -10,8 +10,23 @@ def test_policy_refusal_is_unknown_not_invalid():
 
 
 def test_leads_list_has_best_contact_and_csv_export(client):
+    from app.main import app
+    from app.modules.contacts.router import get_email_tools
     from tests.conftest import register
-    h = register(client)
+
+    class Offline:  # no real DNS/SMTP in tests: every mailbox at rakhospital.com exists
+        mx = staticmethod(lambda d: ["mx.test"])
+        probe = staticmethod(lambda host, email: 250 if "zzz" not in email and len(email.split("@")[0]) < 14 else 550)
+        html = staticmethod(lambda url: None)
+
+    app.dependency_overrides[get_email_tools] = lambda: Offline()
+    try:
+        _best_contact_flow(client, register(client))
+    finally:
+        app.dependency_overrides.pop(get_email_tools, None)
+
+
+def _best_contact_flow(client, h):
     lead = client.post("/api/v1/leads", json={"name": "RAK Hospital", "website": "rakhospital.com"}, headers=h).json()
     for email in ("info@rakhospital.com", "raza.siddiqui@rakhospital.com"):
         r = client.post(f"/api/v1/leads/{lead['id']}/contacts", json={"name": "Raza" if "raza" in email else "", "email": email}, headers=h)
